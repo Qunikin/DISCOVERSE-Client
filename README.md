@@ -1,314 +1,346 @@
-# DISCOVERSE: Efficient Robot Simulation in Complex High-Fidelity Environments
+# 文旅搬运 ROS2 客户端 — state_sequence 全驱动版
 
-<div align="center">
+> 状态机完全由 `state_sequence.yaml` 驱动 (每步 = 一次 manipulation 函数调用),
+> 操控 API 对齐 DISCOVERSE 仿真框架的 `manipulation_utils.py` (pick_to_shelf 风格)。
+> 旧状态机 (State 枚举 / 转移表 / task_planner) 与 `task_params.yaml` 已删除。
 
-[![Paper](https://img.shields.io/badge/Paper-arXiv-red.svg)](https://arxiv.org/abs/2507.21981)
-[![Website](https://img.shields.io/badge/Website-DISCOVERSE-blue.svg)](https://air-discoverse.github.io/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
-[![Docker](https://img.shields.io/badge/Docker-Available-blue.svg)](#docker-quick-start)
+## 0. 安装
 
-https://github.com/user-attachments/assets/78893813-d3fd-48a1-8bb4-5b0d87bf900f
-
-*A unified, modular, open-source 3DGS-based simulation framework for Real2Sim2Real robot learning*
-</div>
-
-[中文文档](README_zh.md)
-
-<div align="center">
-<h1>
-🎉 DISCOVERSE Accepted by IROS 2025!
-</h1>
-</div>
-
-Our paper "DISCOVERSE: Efficient Robot Simulation in Complex High-Fidelity Environments" has been accepted by IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) 2025.
-
-
-## 📦 Installation & Quick Start
-
-### Quick Start
-
-1. Clone repository
-```bash
-# Install Git LFS (if not already installed)
-## Linux
-curl -s https://packagecloud.io/install/repositories/github/git-lfs/script.deb.sh | sudo bash
-sudo apt-get install git-lfs
-
-## macOS using Homebrew
-brew install git-lfs
-
-git clone https://github.com/TATP-233/DISCOVERSE.git
-cd DISCOVERSE
-```
-
-2. Choose installation method
-```bash
-conda create -n discoverse python=3.10 # >=3.8 is ok
-conda activate discoverse
-pip install -e .
-
-## Auto-detect and download required submodules
-python scripts/setup_submodules.py
-
-## Verify installation
-python scripts/check_installation.py
-```
-
-### Installation by Use Case
-
-#### Scenario 1: Learning Robot Simulation Basics
-```bash
-pip install -e .  # Core functionality only
-```
-**Includes**: MuJoCo, OpenCV, NumPy and other basic dependencies
-
-#### Scenario 2: LiDAR SLAM
-```bash
-pip install -e ".[lidar,visualization]"
-```
-- **Includes**: Taichi GPU acceleration, LiDAR simulation, visualization tools
-- **Function**: High-performance LiDAR simulation with Taichi GPU acceleration
-- **Dependencies**: `taichi>=1.6.0`
-- **Use Cases**: Mobile robot SLAM, LiDAR sensor simulation, point cloud processing
-
-#### Scenario 3: Robotic Arm Imitation Learning
-```bash
-pip install -e ".[act_full]"
-```
-- **Includes**: ACT algorithm, data collection tools, visualization
-- **Function**: Imitation learning, robot skill training, policy optimization
-- **Dependencies**: `torch`, `einops`, `h5py`, `transformers`, `wandb`
-- **Algorithms**: Additional algorithms available: [diffusion-policy] and [rdt]
-
-#### Scenario 4: High-Fidelity Visual Simulation
-```bash
-pip install -e ".[gs]"
-```
-- **Includes**: 3D Gaussian Splatting, PyTorch
-- **Function**: Photorealistic 3D scene rendering with real-time lighting
-- **Dependencies**: `gaussian_renderer`
-- **Use Cases**: High-fidelity visual simulation, 3D scene reconstruction, Real2Sim pipeline
-
-### Module Feature Overview
-
-| Module | Install Command | Function | Use Cases |
-|--------|-----------------|----------|-----------|
-| **Core** | `pip install -e .` | Core simulation | Learning, basic development |
-| **LiDAR** | `.[lidar]` | High-performance LiDAR simulation | SLAM, navigation research |
-| **Rendering** | `.[gs]` | 3D Gaussian Splatting rendering | Visual simulation, Real2Sim |
-| **GUI** | `.[xml-editor]` | Visual scene editing | Scene design, model debugging |
-| **ACT** | `.[act]` | Imitation learning algorithm | Robot skill learning |
-| **Diffusion Policy** | `.[diffusion-policy]` | Diffusion model policy | Complex policy learning |
-| **RDT** | `.[rdt]` | Large model policy | General robot skills |
-| **Hardware Integration** | `.[hardware]` | RealSense+ROS | Real robot control |
-
-### Docker Quick Start
-
-We provide a Docker installation method.
-
-#### 1. Install NVIDIA Container Toolkit:
-```bash
-# Set up repository
-distribution=$(. /etc/os-release;echo $ID$VERSION_ID) \
-    && curl -s -L https://nvidia.github.io/nvidia-docker/gpgkey | sudo apt-key add - \
-    && curl -s -L https://nvidia.github.io/nvidia-docker/$distribution/nvidia-docker.list | sudo tee /etc/apt/sources.list.d/nvidia-docker.list
-
-# Update and install
-sudo apt-get update
-sudo apt-get install -y nvidia-container-toolkit nvidia-docker2
-
-# Restart Docker service
-sudo systemctl restart docker
-```
-
-### 2. Build Docker Image
-
-- Download pre-built Docker image
-    
-    Baidu Netdisk: https://pan.baidu.com/s/1mLC3Hz-m78Y6qFhurwb8VQ?pwd=xmp9
-    
-    Currently updated to v1.8.6. After downloading the .tar file, use the docker load command to load the docker image.
-    
-    Replace `discoverse_tag.tar` below with the actual downloaded image tar file name.
-
-    ```bash
-    docker load < discoverse_tag.tar
-    ```
-
-- Or build from `Dockerfile`
-    ```bash
-    git clone https://github.com/TATP-233/DISCOVERSE.git
-    cd DISCOVERSE
-    python scripts/setup_submodules.py --module gaussian-rendering
-    docker build -f discoverse/docker/Dockerfile -t discoverse:latest .
-    ```
-    `Dockerfile.vnc` is a configuration that supports VNC remote access. It adds VNC server support to `discoverse/docker/Dockerfile`, allowing remote access to the container's GUI via a VNC client. This is useful for remote development or headless environments. To use it, replace `docker build -f discoverse/docker/Dockerfile ...` with `docker build -f discoverse/docker/Dockerfile.vnc ...`.
-
-### 3. Create Docker Container
+> 单一 `pyproject.toml` 管理整个 conda 环境的依赖 (含 discoverse 精简框架 + lerobot 0.3.2 + 3DGS 渲染全家桶)。
 
 ```bash
-# Run with GPU support
-docker run -dit --rm --name discoverse \
-    --gpus all \
-    -e DISPLAY=$DISPLAY \
-    -v /tmp/.X11-unix:/tmp/.X11-unix \
-    discoverse:latest
-# Note: Replace `latest` with the actual docker image tag (e.g., v1.8.6).
-
-# Set visualization window permissions
-xhost +local:docker
-
-# Enter container terminal
-docker exec -it discoverse bash
-
-# Test run
-python3 examples/active_slam/camera_view.py
+conda create -n discoverse python=3.10 && conda activate discoverse
+cd client/baseline && pip install -e .        # 一步到位: 仿真+采集+训练+3DGS 全部依赖
+python scripts/check_installation.py          # 验证安装
+python scripts/check_mujoco_install.py        # MuJoCo 渲染冒烟测试
 ```
 
-## 📷 High-Fidelity Rendering Setup
+详细安装文档见 [INSTALL.md](./INSTALL.md) (含 uv 安装方法)。
 
-This section covers the setup for high-fidelity 3DGS rendering. If you do not require this feature or are using Docker, you can skip this section.
+## 1. 目录结构
 
-### 1. CUDA Installation
-Install CUDA 11.8+ from [NVIDIA's official site](https://developer.nvidia.com/cuda-toolkit-archive), choose the corresponding CUDA version based on your graphics card driver.
+```
+client/baseline/
+├── client.py              # ★ 入口薄壳: rclpy init + spin (~40 行)
+├── robot.py               # ★ 宿主 MaterialSortingClient (序列驱动主循环)
+├── state_sequence.yaml    # ★ 唯一任务/参数源 (步骤序列)
+├── perception.py          #   YOLO 检测 → 世界坐标锁定
+│
+├── ros/                   # ── ROS 输入输出层 ──
+│   └── io.py              #   RosIoMixin: 订阅注册 + 消息回调
+│
+├── core/                  # ── 基础层 ──
+│   └── constants.py       #   全局常量 + 19 维控制向量索引
+│
+├── control/               # ── 运动控制层 ──
+│   ├── manipulation.py    # ★ 高层操控 API (move_arm/hoist/rotate/...)
+│   ├── sequence.py        # ★ 步骤序列执行器 (yaml → MaNip 调用)
+│   ├── transforms.py      #   坐标系变换 + 旋转常量 (raw_off/raw_rot → base_link)
+│   ├── nav_controller.py  #   底盘 PID 导航
+│   ├── arm_controller.py  #   机械臂 IK
+│   ├── publishers.py      #   ActionPublisher 平滑插值发布
+│   ├── pathfinding.py     #   场地几何 + 指令目标函数 (yaml 表达式)
+│   └── libs/              #   ── 第三方运动学库 (仅 numpy, 不做修改) ──
+│       ├── mmk2_kdl.py    #     MMK2 运动学 (IK 选型保留)
+│       └── arm_kdl.py     #     手臂解析 IK
+│
+├── policy/                # ── 学习型策略推理 ──
+│   └── smolvla/           #   SmolVLA 策略 (manip: smolvla)
+│       ├── policy.py      # 主进程 runner (spawn 子进程/订阅图像/动作队列)
+│       ├── process.py     # 推理服务子进程 (venv python 运行, 管道协议)
+│       └── infer.yaml     # 推理配置 (ckpt/vlm/相机/收敛阈值)
+│
+├── ckpt/                  #   模型权重 (挂载 :ro 随 baseline 进入容器)
+│   ├── smolvla_arm/       #   lerobot 检查点 (checkpoints/last/pretrained_model)
+│   └── SmolVLM2-500M-Video-Instruct/   # VLM 基座
+│
+├── mjcf/                  #   MuJoCo 场景 XML (box_detect 使用)
+├── models/                #   3D 网格 (DISCOVERSE_ASSETS_DIR)
+├── discoverse/            # 框架包 (已瘦身: 仅 MMK2FK + utils, box_detect 依赖)
+├── yolo/                  # YOLO 感知节点
+├── example/               # 仿真采集 / 训练 / 推理测试流程 (见第 11 节)
+│   ├── task_smolvla/      #   SmolVLA: collect_*.py + smolvla_train.sh + smolvla_infer.py
+│   ├── task_act/          #   ACT:    collect_*.py + act_train.sh + act_infer*.py
+│   ├── memory_fix.py      #   训练内存泄漏 monkey-patch
+│   └── README.md          # ★ 完整流程文档 (采集→训练→推理)
+├── tests/                 #   零依赖 unittest 测试 (260 例, 见第 7 节)
+├── scripts/               #   安装工具: setup_submodules / check_installation / check_mujoco_install 等
+├── recording/             #   修改记录文档 (修改记录_YYYYMMDD.md, 见第 8 节)
+├── Makefile / pyproject.toml / README.md / INSTALL.md
+```
 
-### 2. 3DGS Dependencies
+**依赖方向** (单向无环):
+
+```
+robot.py → ros/io (ROS 输入) → control/sequence (yaml 驱动)
+         → control/manipulation → control/{arm,nav,publishers} → core
+         └── libs (第三方)
+
+box_detect (yolo/) → discoverse (MMK2FK) + mjcf/ models/ (场景资源)
+policy/smolvla (smolvla 步骤) → venv python 子进程 (纯计算, 管道协议)
+```
+
+## 2. 架构
+
+```mermaid
+flowchart TD
+    SEQ["state_sequence.yaml"] --> RUNNER[control/sequence.py<br/>步骤执行器]
+    RUNNER --> MANIP[control/manipulation.py<br/>操控原语]
+    RUNNER --> SMOLA["manip: smolvla 步骤"]
+    SMOLA --> RUNNER2[policy/smolvla/policy.py<br/>runner: 订阅图像/动作队列]
+    RUNNER2 -->|spawn + 管道协议| PROCP[process.py<br/>venv python 推理服务]
+    RUNNER2 -->|tc 19 维| ROBOT
+    MANIP --> ARM[arm_controller.py<br/>IK 求解]
+    MANIP --> NAV[nav_controller.py<br/>PID + 斜坡]
+    MANIP --> PUB[publishers.py<br/>平滑插值]
+    ODOM["/odom"] --> ROBOT[robot.py<br/>24Hz 主循环]
+    JS["/joint_states"] --> ROBOT
+    DET["/material/detections (YOLO)"] --> PERC[perception.py<br/>锁定 box_world]
+    PERC --> MANIP["perceive 原语"]
+    ROBOT --> RUNNER
+    NAV --> CMD["/cmd_vel"]
+    ARM --> ARMS["4× controller/commands"]
+    PUB --> CMD & ARMS
+```
+
+**模块职责**
+
+| 模块 | 职责 | 关键接口 |
+|---|---|---|
+| `robot.py` | 宿主: 序列驱动主循环、场地函数注册 | `_tick` |
+| `sequence.py` | yaml 步骤加载 / 推进 / 完成判定 | `SequenceRunner` |
+| `manipulation.py` | 高层操控 API (pick_to_shelf 语义) | `move_arm`, `hoist`, `perceive` |
+| `arm_controller.py` | 双臂 IK、滑台运动学 | `ik_arm`, `move_slide` |
+| `nav_controller.py` | 底盘 PID 导航 | `drive_to` |
+| `perception.py` | 检测缓冲、锁定 | `lock`, `ingest` |
+| `policy/smolvla/policy.py` | 推理 runner: 子进程调度 / 图像订阅 / 动作队列 | `SmolVLARunner.start/tick/done` |
+| `policy/smolvla/process.py` | 推理服务子进程 (venv python, 纯计算) | `predict_action_chunk` 管道协议 |
+
+## 3. 状态机 (state_sequence.yaml)
+
+任务与步骤完全由 `state_sequence.yaml` 定义, 每步 = 一次 manipulation 调用:
+
+```yaml
+taskN:
+  序号: {manip: 函数名, target: ..., raw_off: [...], raw_grip: ..., ...}
+```
+
+支持的原语: `perceive` `move_arm` `move_dualarm` `hoist` `lower`
+`raise_head_slide` `rotate` `move_forward` `reverse` `smolvla` (策略推理)。
+
+smolvla 步骤示例 (task0 pick):
+
+```yaml
+5:  {manip: smolvla, ckpt: ckpt/smolvla_arm/checkpoints/last,
+    task: "Pick up the box in front", timeout: 90}
+```
+
+详见第 5 节「SmolVLA 策略推理」与 `policy/smolvla/infer.yaml`。
+
+主循环: `trigger()` (新步骤首帧) → `enter_step()` (解析并调用) →
+`update()` (perceive 每帧扫描) → `step_done()` (收敛 + settle + 超时) →
+`next()` → `MaNip.step_action()` (每帧导航 + 发布)。
+
+字段值支持 eval 表达式 (注入 `robot`/`np`/`pi` 及注册函数)。注册函数统一在
+`control/pathfinding.py` (`register(robot)`, 命名对齐服务端指令字段):
+
+- 指令: `target_body(i)` / `place_world(i)` / `place_type(i)`
+- 场地: `endzone()` / `shelf(i)` (i=层号 1 基) / `table()`
+- 固定布局盒: `tablesidebox()` / `tabletopbox()` / `shelfbox()`
+- 动态: `targets(key)` (感知缓存查询)
+
+## 4. 启动
+
 ```bash
-# Install Gaussian Splatting requirements
-pip install -e ".[gs]"
+# 终端 1 — 服务端
+cd client && bash docker_server.sh
+
+# 终端 2 — 客户端 (自动启动 YOLO + 序列执行)
+cd client && bash docker_client.sh            # 纯状态机 (v1 镜像, 无 lerobot)
+cd client && bash docker_client_v2.sh         # 状态机 + SmolVLA (v2 镜像, 含 venv lerobot)
 ```
 
-### 3. Download 3DGS Models
+启动脚本位于 `client/` (`docker_server.sh` / `docker_client.sh` / `docker_client_v2.sh`)。
+`docker_client*.sh` 将整个 `client/` 挂载到容器 `/workspace` (只读), 日志挂载到
+`client/logs` (可写), 并通过 `PYTHONPATH` 提供 `/workspace/baseline` (包根) +
+`yolo` + `discoverse`, 无需其他配置。
 
-PLY models will be automatically downloaded from [Hugging Face](https://huggingface.co/tatp/DISCOVERSE-models) when you first run a simulation that requires them. Login to Hugging Face with: `hf auth login`
+## 5. SmolVLA 策略推理
 
-Models are stored in the `models/3dgs` directory:
+`manip: smolvla` 步骤用学习型策略代替手写 move_arm 序列完成抓取。
+
+### 5.1 环境分工 (只有推理用 venv)
+
+| 进程 | 解释器 | 职责 |
+|---|---|---|
+| 主进程 (client.py) | 系统 python (与 v1 一致) | 状态机 / YOLO / ROS / runner (订阅图像、动作队列) |
+| 推理子进程 | `/opt/lerobot-venv/bin/python` (v2 镜像) | 纯计算: lerobot 策略加载 + `predict_action_chunk` |
+
+推理异步化: 推理线程 (daemon) 队空时跨进程推理 (prefetch=0), 整
+chunk 填队; tick() 弹队首写 tc — 主循环 24Hz 永不被推理阻塞, 推理
+间隙队空冻结 (双臂写实测, 等价参考的物理暂停)。
+
+### 5.2 推理流程
+
+1. `start()`: 读 `infer.yaml` → spawn 子进程 → 握手 (ready→start→loaded,
+   加载 ~20s) → 注册三路图像订阅 (`/head_camera`、`/left_camera`、`/right_camera`)
+2. `tick()` (每帧 24Hz): 弹队首写 `tc`; 队空时推理线程填充 (永不阻塞)
+3. 观测: 26 维 state (19 jq, 轮子填 0 + 3 底盘位置 + 4 四元数;
+   夹爪用 jpos 实测) + 三路 480×480 中心裁剪图像 (订阅 640×480) + task 指令
+4. 动作直写 `tc` 19 维, 轮速锁定 + 滑台/头部冻结 (进入时 tc 命令值,
+   对齐参考 `frozen = target_control[2:5]` — 训练时滑台/头是初始化目标值)
+5. `done()`: 执行末端连续收敛 (策略稳定) 或时长兜底
+
+> **执行速度**: 推理期必须开启比例同步插值 (`set_ratio_interp(True)`,
+> `publishers.py._RATIO_SPEED=1.6`) — 对齐参考 `MOVE_SPEED=1.6`
+> (smolvla 采集 `collect_*.py` 与推理 `smolvla_infer.py` 一致)。
+> 速度不匹配 → 状态超前于训练分布 → 相邻 chunk 目标矛盾 → 抖动拉回。
+
+> **推理频率**: `n_action_steps=30` (= chunk_size), 一次执行完整 chunk
+> (~1.25s) — 训练数据初始看不到手, 推理太频繁会反复从头规划 → 来回拉扯。
+
+### 5.3 推理配置 (policy/smolvla/infer.yaml)
+
+```yaml
+ckpt: ckpt/smolvla_arm/checkpoints/last      # lerobot 检查点
+vlm_path: ckpt/SmolVLM2-500M-Video-Instruct  # VLM 基座 (覆盖 config 宿主路径)
+device: cuda
+n_action_steps: 30        # = chunk_size, 一次执行完整 chunk
+prefetch_level: 0         # 0=队空才推理 (同步队空, 对齐参考)
+vel_factor: 1.0           # 推理期比例插值不乘此值; 仅恢复默认插值速度
+cam_ids: [0, 1, 2]        # head/left/right 三路
+image_h: 480              # 中心裁剪尺寸 (训练输入 480×480)
+image_w: 480
+converge_tol: 0.15        # 相邻推理执行末端动作差 (rad)
+converge_min: 2           # 连续收敛次数
+min_exec_time: 2.0        # 最少执行时长 (s, 防初始误判)
+max_exec_time: 10.0       # 最长执行时长 (s, 兜底推进)
+img_wait_timeout: 2.0     # 首轮推理前等三路图像就绪 (s)
 ```
-models/
-├── meshes/          # Mesh geometries
-├── textures/        # Material textures  
-├── 3dgs/           # Gaussian Splatting models (auto-downloaded)
-│   ├── hinge/
-│   ├── manipulator/
-│   ├── mobile_chassis/
-│   ├── objaverse/
-│   ├── object/
-│   ├── rm2_car/
-│   ├── scene/
-│   └── skyrover/
-├── mjcf/           # MuJoCo scene descriptions
-└── urdf/           # Robot descriptions
-```
 
-For users in China, the automatic download uses [HF-Mirror](https://hf-mirror.com/) for faster speeds.
+ckpt 与 VLM 权重位于 `ckpt/` (挂载 `:ro` 随 baseline 进入容器), yaml
+中 `ckpt` 相对 `/workspace/baseline`。
 
-### 4. Model Visualization
-View and edit 3DGS models online using [SuperSplat](https://playcanvas.com/supersplat/editor) - simply drag and drop `.ply` files.
+### 5.4 镜像构建 (client/Dockerfile.v2)
 
-## 🔨 Real2Sim Pipeline
-
-<img src="./assets/real2sim.jpg" alt="Real2Sim Pipeline"/>
-
-DISCOVERSE features a comprehensive Real2Sim pipeline for creating digital twins of real environments. For detailed instructions, visit our [Real2Sim repository](https://github.com/GuangyuWang99/DISCOVERSE-Real2Sim).
-
-## 💡 Usage Examples
-
-### Basic Robot Simulation
 ```bash
-# Launch Airbot Play / MMK2
-python discoverse/robots_env/airbot_play_base.py
-python discoverse/robots_env/mmk2_base.py
-
-# Run manipulation tasks (automated data generation)
-python examples/tasks_airbot_play/place_coffeecup.py
-python examples/tasks_mmk2/kiwi_pick.py
-
-# Tactile hand Leap Hand
-python examples/robots/leap_hand_env.py
-
-# Inverse Kinematics
-python examples/mocap_ik/mocap_ik_manipulator.py # optional [--robot airbot_play --mjcf mjcf/task_environments/stack_block.xml]
-python examples/mocap_ik/mocap_ik_mmk2.py # optional [--mjcf mjcf/tasks_mmk2/pan_pick.xml]
+cd Program && docker build -f client/Dockerfile.v2 -t material_sorting:offline-client_v2 .
 ```
 
-https://github.com/user-attachments/assets/6d80119a-31e1-4ddf-9af5-ee28e949ea81
+- 基于 `offline-client`, 新增独立 venv `/opt/lerobot-venv`
+- venv 仅装: torch 2.8.0+cu128 / torchvision 0.23.0 / numpy 2.2.6 /
+  scipy 1.15.3 / pyyaml + `lerobot[smolvla]==0.3.2`
+- apt 只更新主源 (跳过 sources.list.d 国外源): `-o Dir::Etc::sourceparts=-`
+- pip 清华源 + `--timeout 120`
 
-### Multiple Robot Models and Task Scenarios
+## 6. 调参
 
-<img src="./assets/multi_robot.png" alt="Multiple Robot Models and Task Scenarios"/>
+- **任务序列/步骤参数**: `state_sequence.yaml` (唯一参数源)
+- **场地标定** (货架/桌子/结束区/层高, 镜像服务端): `control/pathfinding.py` 顶部常量
+- **感知目标/颜色映射**: `control/pathfinding.py` 的 `BODY_COLOR` (body 名 → 颜色, perceive 过滤用)
+- **IK 标定**: `control/manipulation.py` 的 `ROT_FIXED` (真机固定姿态)
+- **导航 PID / 限速**: `control/nav_controller.py` 构造默认值
+- **单步超时**: yaml 步骤 `timeout` 字段 (默认 30s)
+- **策略推理**: `policy/smolvla/infer.yaml` (收敛阈值/相机/步数)
 
-- **'-h, --help'** - Print the help messages
-- **'-m MJCF, --mjcf MJCF'** - Path to the MJCF file. Defaults to 'robot_airbot_play.xml' if not provided.
-- **'-r ROBOT, --robot ROBOT'** - Select a ROBOT. Available Robots: {airbot_play, airbot_play_force, arx_l5, arx_x5, iiwa14, panda, piper, rm65, ur5e, xarm7}
-- **'-t TASK, --task TASK'** - Select a TASK. Available Tasks: {block_bridge_place, close_laptop, cover_cup, open_drawer, peg_in_hole, pick_jujube, place_block, place_coffeecup, place_jujube, place_jujube_coffeecup, place_kiwi_fruit, push_mouse, stack_block}
-- **'-y'** - For macOS: Bypass mjpython prompt and launch viewer directly
-- **'--mouse-3d'** - Enable 3D Mouse for arm control (requires 3D mouse hardware)
-- **'--hide-mocap'** - Hide mocap target
-- **'--record'** - Enable Recording 
-- **'--record-frequency RECORD_FREQUENCY'** - Record requency (Hz)
-- **'--camera-names [CAMERA_NAMES]'** - Specify the list of camera names to render (optional)
-- **'--inference'** - Enable inference mode
-- **'--infer-hz INFER_HZ'** - Set inference frequency
-- **'--plot'** - Enable plot
+## 7. 开发检查 (零依赖)
+
 ```bash
-# Robot model: arx_l5, task: block_bridge_place
-python3 examples/mocap_ik/mocap_ik_manipulator.py -r arx_l5 -t block_bridge_place
+make check    # compileall + unittest (260 例) + 可选 ruff/mypy
+make test     # pytest (有) / unittest (无, 默认)
+make lint     # ruff, 缺失自动跳过
+make type     # mypy, 缺失自动跳过
 ```
 
-### Interactive Controls
-- **'h'** - Show help menu
-- **'F5'** - Reload MJCF scene
-- **'r'** - Reset simulation state
-- **'['/'']'** - Switch camera views
-- **'Esc'** - Toggle free camera mode
-- **'p'** - Print robot state information
-- **'Ctrl+g'** - Toggle Gaussian rendering (requires `gaussian-splatting` installation and `cfg.use_gaussian_renderer = True`)
-- **'Ctrl+d'** - Toggle depth visualization
+测试不依赖 rclpy / lerobot (推理模块通过注入 fake 子进程桩测试), conda 或
+docker 环境均可运行:
 
-
-## 🎓 Learning & Training
-
-### Imitation Learning Quick Start
-
-DISCOVERSE provides complete workflows for data collection, training, and inference:
-
-1. **Data Collection**: [Guide](./discoverse/doc/imitation_learning/data.md)
-2. **Model Training**: [Guide](./discoverse/doc/imitation_learning/training.md) 
-3. **Policy Inference**: [Guide](./discoverse/doc/imitation_learning/inference.md)
-
-### Supported Algorithms
-- **ACT**
-- **Diffusion Policy** 
-- **RDT**
-- **Custom algorithms** via extensible framework
-
-## ⏩ Recent Updates
-
-- **2025.01.13**: 🎉 DISCOVERSE open source release
-- **2025.01.16**: 🐳 Docker support added
-- **2025.01.14**: 🏁 [S2R2025 Competition](https://sim2real.net/track/track?nav=S2R2025) launched
-- **2025.02.17**: 📈 Diffusion Policy baseline integration
-- **2025.02.19**: 📡 Point cloud sensor support added
-
-## ❔ Troubleshooting
-
-For installation and runtime issues, please refer to our comprehensive **[Troubleshooting Guide](discoverse/doc/troubleshooting.md)**.
-
-## ⚖️ License
-
-DISCOVERSE is released under the [MIT License](LICENSE). See the license file for details.
-
-## 📜 Citation
-
-If you find DISCOVERSE helpful in your research, please consider citing our work:
-
-```bibtex
-@article{jia2025discoverse,
-      title={DISCOVERSE: Efficient Robot Simulation in Complex High-Fidelity Environments},
-      author={Yufei Jia and Guangyu Wang and Yuhang Dong and Junzhe Wu and Yupei Zeng and Haonan Lin and Zifan Wang and Haizhou Ge and Weibin Gu and Chuxuan Li and Ziming Wang and Yunjie Cheng and Wei Sui and Ruqi Huang and Guyue Zhou},
-      journal={arXiv preprint arXiv:2507.21981},
-      year={2025},
-      url={https://arxiv.org/abs/2507.21981}
-}
+```bash
+conda activate discoverse && make check
+docker run --rm -v $PWD:/ws material_sorting:offline-client \
+  bash -c 'cd /ws && python3 -m unittest discover -s tests -t .'
 ```
+
+## 8. IK 选型说明 (阶段 0 实验结论)
+
+对比实验 (DISCOVERSE/scripts_ik_compare/compare_ik.py) 结论: 保留 client 现有
+`MMK2Kdl` (纯 numpy):
+
+| 指标 | MMK2Kdl (client) | MMK2IK (DISCOVERSE) |
+|---|---|---|
+| 成功率 | **80.0%** | 74.8% |
+| 位置/姿态误差 | **0.00 mm / 0.00°** | 5.87 mm / 18.64° |
+| 单次耗时 | 269 μs | 141 μs |
+
+两模型几何/姿态约定不同 (client: base_link 系固定 `ROT_FIXED`; DISCOVERSE:
+arm_base 系 `_ACTION_ROT@euler`), 关节角不可互换。`raw_rot` 按 client 链换算:
+`R = R_spine @ R_spine2arm @ Rzyx(euler)` (arm_base 系, 与 raw_off 同基准,
+不受 base_yaw 影响 — 同姿态同值)。
+
+## 9. 日志
+
+自动保存到 `logs/client_YYYYMMDD_HHMMSS/` 目录 (保留最近 10 次):
+`info.log` (rclpy/推理子进程)、`manip.log` (动作详情)、`policy.log`
+(SmolVLA 推理详情, 与 manip 平行)、`yolo.log` (感知)。
+关键行:
+
+```
+task0 step4 smolvla                          # 步骤进入 (与 yaml 键对齐)
+[smolvla] loaded ckpt=... chunk=30          # 策略加载完成
+[MaNip] [perceive] locked 'pink_box' -> [-0.447 2.327 0.836]
+[Policy] infer#1 done 340ms chunk=30        # 推理节奏
+[Policy] infer#1 obs larm=[...] grip=[...]  # 观测内容 (state)
+[Policy] infer#1 act0 larm=[...] act29 [...] # 动作内容 (chunk 首末步)
+[Policy] infer#1 queue=30 converge=0/2      # 队列/收敛计数
+[Policy] done ch1 converge t=4.2s           # 完成通道 (收敛/兜底)
+```
+
+`policy.log` 每行 `[Policy]` 前缀: 策略加载参数、每次推理耗时/观测/动作内容
+(chunk 首末步)、收敛计数、完成判定通道 (ch1 收敛 / ch2 兜底) 与失败原因 —
+排查推理问题先看此文件。
+
+## 10. 常见问题
+
+| 问题 | 解决 |
+|---|---|
+| `No module named 'rclpy'` | 确认 `docker_client*.sh` 中 source ROS humble 在 PYTHONPATH 之前 |
+| 渲染窗口黑屏 | `nvidia-smi` 检查 GPU; 尝试 `MUJOCO_GL=osmesa` |
+| YOLO 检测不到盒子 | 检查 perceive 前一步的头部姿态 (perceive 为纯感知, 不设置滑台/头部) 或调整 `yolo/backends.py` 的 conf 阈值 |
+| 抓取位置偏差大 | 调整 yaml 中 `move_arm` 的 `raw_off` / `raw_rot` (真机标定) |
+| 某个步骤卡住 | 检查 `timeout` 字段 (默认 30s 自动跳过) 或 `settle` 过长 |
+| smolvla 步骤提示缺 lerobot | v1 镜像无 venv lerobot: 用 `docker_client_v2.sh` (v2 镜像), 或步骤会超时兜底跳过 |
+| smolvla 推理卡满 timeout | 放宽 `infer.yaml` 的 `converge_tol` / 减小 `converge_min`, 或调 `n_action_steps` |
+| 推理子进程报错 (协议乱码) | 子进程 stdout 只走 JSON 协议; 排查日志看 `info.log` 中 `[smolvla-proc]` 行 |
+| 测试报 perception 导入错误 | 已由 `tests/__init__.py` 的路径引导防护 |
+
+## 11. 采集 / 训练 / 推理测试流程 (example/)
+
+`example/` 是从 DISCOVERSE demo 迁移并适配的**独立仿真闭环**:
+采集数据 → 训练策略 → 推理测试, 全部在 `client/baseline/` 内完成,
+**不依赖 DISCOVERSE 源码** (discoverse 包 / models 资产 / lerobot 均用本目录内或环境版本)。
+
+```bash
+# 一键闭环 (conda discoverse 环境):
+bash example/task_smolvla/collect_hand.sh all    # 1. 采集 6×N episodes → data/move_arm
+bash example/task_smolvla/smolvla_train.sh       # 2. 训练 → outputs/smolvla_arm/
+cp -r outputs/smolvla_arm/checkpoints/last/pretrained_model ckpt/smolvla_arm/checkpoints/last/
+python example/task_smolvla/smolvla_infer.py -d  # 3. 推理测试
+
+# ACT 同理 (pick/put/push 三个数据集):
+bash example/task_act/collect_hand.sh all
+bash example/task_act/act_train.sh pick && bash example/task_act/act_train.sh put
+cp -r outputs/act_pick/checkpoints/last/pretrained_model ckpt/act_pick/checkpoints/last/
+python example/task_act/act_infer_te.py
+```
+
+> ⚠️ 训练产出在 `outputs/` (推理读 `ckpt/`, 需手动拷贝/软链, 见各 sh 末尾提示);
+> `collect_hand.sh` 与训练 sh 会**清空** `data/` / `outputs/` 旧数据, 训练前先备份。
+
+**成功判定与失败重采** (`collect_*.py`): 每 episode 结束按物理状态自动判定成功 —
+pick: 盒子抬离初始面 > 4cm 且方向位移 > 10cm (桌侧面朝 +y 判 |Δy|, 货架面朝 -x 判 |Δx|);
+put/push: 抓取段抱起成功 (`_pick_ok`) 且落点进入放置原点半径 20cm (货架场景加 z 容差 16cm)。
+失败不保存、同一 idx 重采 (换随机种子), 连续失败 5 次 (`RETRY_LIMIT`) 跳过该 idx。
+数据落盘在 `client/baseline/data/move_arm` (editable 安装已指向本目录, 不再写入旧 DISCOVERSE 仓库)。
+
+**详细文档: [`example/README.md`](example/README.md)** — 环境准备、数据格式、
+采集/训练参数、推理测试、常见问题。

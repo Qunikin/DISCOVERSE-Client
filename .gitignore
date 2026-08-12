@@ -1,16 +1,20 @@
 *__pycache__
+.git_bak
 *.egg-info
 *MUJOCO_LOG.TXT
 *build
 *.pyc
 models/3dgs
 data
+ckpt
+outputs
 *.DS_Store
 *.mp4
 *log
 *tmp*
 *_pb2*.py
 .vscode
+*.code-workspace
 *.json
 *.safetensors
 *.pth
@@ -241,3 +245,4 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+reference.zip

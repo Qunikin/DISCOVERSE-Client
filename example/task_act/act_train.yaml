@@ -1,0 +1,52 @@
+# MMK2 ACT 训练配置
+
+# ── 数据集 ───────────────────────────────────────────────────────────────────
+dataset:
+  repo_id: hand_pick                   # CLI 覆盖: hand_pick / hand_put / hand_push
+  use_imagenet_stats: true
+  image_transforms:
+    enable: false
+
+# ── 策略 (ACT) ───────────────────────────────────────────────────────────────
+policy:
+  type: act
+  n_obs_steps: 1
+  chunk_size: 40
+  n_action_steps: 40
+  dim_model: 512
+  n_heads: 8
+  dim_feedforward: 2048
+  feedforward_activation: relu
+  n_encoder_layers: 3
+  n_decoder_layers: 1
+  pre_norm: false
+  use_vae: true
+  latent_dim: 32
+  n_vae_encoder_layers: 4
+  vision_backbone: resnet18
+  pretrained_backbone_weights: ResNet18_Weights.IMAGENET1K_V1
+  replace_final_stride_with_dilation: false
+  dropout: 0.1
+  kl_weight: 1.0
+  temporal_ensemble_coeff: null
+  optimizer_lr: 1.0e-5
+  optimizer_lr_backbone: 4.0e-6
+  optimizer_weight_decay: 1.0e-4
+  device: cuda
+  push_to_hub: false
+
+# ── 训练参数 ─────────────────────────────────────────────────────────────────
+batch_size: 64
+steps: 50000
+seed: 1
+num_workers: 12
+
+# ── 日志与保存 ───────────────────────────────────────────────────────────────
+log_freq: 1000
+save_freq: 10000
+save_checkpoint: true
+eval_freq: 0
+
+# ── WandB (关闭) ─────────────────────────────────────────────────────────────
+wandb:
+  enable: false

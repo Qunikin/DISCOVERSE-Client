@@ -5,6 +5,7 @@ from scipy.spatial.transform import Rotation
 from discoverse.envs import SimulatorBase
 from discoverse.utils.base_config import BaseConfig
 
+#todo配置Airbot Play机器人类
 class AirbotPlayCfg(BaseConfig):
     mjcf_file_path = "mjcf/manipulator/robot_airbot_play.xml"
     decimation     = 4
@@ -31,11 +32,12 @@ class AirbotPlayCfg(BaseConfig):
         "right"     : "manipulator/airbot_play/right.ply",
     }
 
+#todo初始化机器人关节配置，提供获取观测值、特权观测值和奖励
 class AirbotPlayBase(SimulatorBase):
     def __init__(self, config: AirbotPlayCfg):
         self.nj = 7
         super().__init__(config)
-
+    #*加载MJCF后初始化机器人状态
     def post_load_mjcf(self):
         try:
             if hasattr(self.config, "init_qpos") and self.config.init_qpos is not None:
@@ -56,7 +58,7 @@ class AirbotPlayBase(SimulatorBase):
         self.sensor_endpoint_linear_vel_local = self.mj_data.sensordata[3*self.nj+7:3*self.nj+10]
         self.sensor_endpoint_gyro = self.mj_data.sensordata[3*self.nj+10:3*self.nj+13]
         self.sensor_endpoint_acc = self.mj_data.sensordata[3*self.nj+13:3*self.nj+16]
-
+    #*打印机器人的当前状态信息
     def printMessage(self):
         print("-" * 100)
         print("mj_data.time  = {:.3f}".format(self.mj_data.time))
@@ -67,13 +69,13 @@ class AirbotPlayBase(SimulatorBase):
 
         print("    sensor end posi  = {}".format(np.array2string(self.sensor_endpoint_posi_local, separator=', ')))
         print("    sensor end euler = {}".format(np.array2string(Rotation.from_quat(self.sensor_endpoint_quat_local[[1,2,3,0]]).as_euler("xyz"), separator=', ')))
-
+    #*重置机器人状态
     def resetState(self):
         mujoco.mj_resetData(self.mj_model, self.mj_data)
         self.mj_data.qpos[:self.nj] = self.init_joint_pose.copy()
         self.mj_data.ctrl[:self.nj] = self.init_joint_ctrl.copy()
         mujoco.mj_forward(self.mj_model, self.mj_data)
-
+    #*更新控制器的控制信号
     def updateControl(self, action):
         if self.mj_data.qpos[self.nj-1] < 0.0:
             self.mj_data.qpos[self.nj-1] = 0.0

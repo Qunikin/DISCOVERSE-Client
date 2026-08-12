@@ -128,8 +128,6 @@ __all__ = [
     "PIDController",
     "PIDarray",
     "BaseConfig",
-    "SimpleStateMachine",
-    "interpolate_camera_poses",
     "get_mocap_tmat",
     "get_site_tmat",
     "get_body_tmat",

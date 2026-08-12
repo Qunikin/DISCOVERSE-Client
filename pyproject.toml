@@ -3,39 +3,17 @@ requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "discoverse"
-dynamic = ["version"]
-description = "DISCOVERSE: 一个基于3DGS的高效机器人仿真框架，用于复杂高保真环境中的机器人学习"
-readme = "README_zh.md"
-requires-python = ">=3.8"
+name = "material-sorting-client"
+version = "0.1.0"
+description = "文旅搬运 ROS2 客户端 —— 模块化整理版 (内含 discoverse 精简仿真框架 + example 采集/训练/推理流程)"
+readme = "README.md"
+requires-python = ">=3.10"
 license = {text = "MIT"}
-keywords = ["robotics", "simulation", "gaussian-splatting", "mujoco", "real2sim"]
-authors = [
-    {name = "Yufei Jia", email = "jyf23@mails.tsinghua.edu.cn"},
-]
-maintainers = [
-    {name = "Yufei Jia", email = "jyf23@mails.tsinghua.edu.cn"},
-]
-classifiers = [
-    "Development Status :: 4 - Beta",
-    "Intended Audience :: Developers",
-    "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
-    "Operating System :: OS Independent",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10", 
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Topic :: Scientific/Engineering :: Artificial Intelligence",
-    "Topic :: Scientific/Engineering :: Robotics",
-]
-
-# 核心依赖 - 基础仿真功能
+keywords = ["robotics", "simulation", "mujoco", "lerobot", "ROS2"]
 dependencies = [
+    # ── discoverse 核心仿真 ────────────────────────────────
     "numpy>=1.20.0",
-    "scipy>=1.7.0", 
+    "scipy>=1.7.0",
     "opencv-python>=4.6.0",
     "mujoco>=3.2.0",
     "psutil>=5.8.0",
@@ -43,31 +21,53 @@ dependencies = [
     "screeninfo",
     "mediapy",
     "tqdm",
+    # ── 数据采集 / 策略训练 (lerobot 0.3.2) ────────────────
+    "lerobot==0.3.2",
+    "termcolor>=2.4.0",
+    "omegaconf>=2.3.0",
+    "einops>=0.8.0",
+    "h5py>=3.10.0",
+    "av",
+    "pillow>=10.2.0",
+    "imageio>=2.34.0",
+    "imageio-ffmpeg>=0.4.9",
+    "packaging",
+    "huggingface_hub",
+    # ── SmolVLA / ACT 训练与推理 (lerobot[smolvla] 等价, 宽松约束兼容新版) ──
+    "transformers>=4.50.3",      # 当前环境 5.14.1 可跑
+    "num2words>=0.5.14",
+    "accelerate>=1.7.0",
+    "safetensors>=0.4.3",
+    "torchcodec>=0.2.1",
+    # ── 3DGS 高保真渲染 (采集 collect_hand.sh 固定 --use_gs, 必需) ──
+    "torch>=2.0.0",
+    "torchvision>=0.14.0",
+    "gsplat>=1.0.0",
+    "gaussian_renderer>=0.1.3",
+    "plyfile",
+    "trimesh",
+    # ── 通用 ───────────────────────────────────────────────
+    "pyyaml",
 ]
 
 [project.optional-dependencies]
-# 激光雷达仿真模块 - 包含taichi依赖
+# 注: 3DGS 渲染 (torch/torchvision/gsplat/gaussian_renderer) 已在主依赖中
+#     (采集脚本 collect_hand.sh 固定 --use_gs, 属于必需能力)
+
+# 激光雷达仿真模块 - 包含 taichi 依赖
 lidar = [
     "taichi>=1.6.0",
     "pynput>=1.7.0",
 ]
 
-# 3D Gaussian Splatting渲染模块
-gs = [
-    "torch>=2.0.0",
-    "torchvision>=0.14.0", 
-    "huggingface_hub",
-    "gaussian_renderer >= 0.1.3",
-]
-
-# XML场景编辑器
+# XML 场景编辑器
 xml-editor = [
     "PyQt5>=5.15.0",
     "PyOpenGL>=3.1.0",
     "PyOpenGL_accelerate>=3.1.0",
 ]
 
-# ACT策略学习
+# ACT 策略训练 (仅当不使用环境内 lerobot 自带依赖时)
 act = [
     "torch>=2.0.0",
     "torchvision>=0.14.0",
@@ -83,7 +83,7 @@ act = [
     "hydra-core>=1.3.2",
 ]
 
-# Diffusion Policy策略学习
+# Diffusion Policy 策略学习
 diffusion-policy = [
     "torch>=2.0.0",
     "torchvision>=0.14.0",
@@ -93,10 +93,9 @@ diffusion-policy = [
     "hydra-core>=1.3.2",
     "omegaconf>=2.3.0",
     "einops>=0.8.0",
-    "clip-by-openai",
 ]
 
-# RDT (Robotics Diffusion Transformer)策略学习
+# RDT (Robotics Diffusion Transformer) 策略学习
 rdt = [
     "torch>=2.0.0",
     "torchvision>=0.14.0",
@@ -113,7 +112,7 @@ rdt = [
     "pytz>=2020.1",
 ]
 
-# 数据收集模块
+# 数据采集模块
 data-collection = [
     "termcolor>=2.4.0",
     "omegaconf>=2.3.0",
@@ -122,21 +121,21 @@ data-collection = [
     "imagecodecs",
     "pillow>=10.2.0",
     "h5py>=3.10.0",
-    "av"
+    "av",
 ]
 
-# RealSense相机支持
+# RealSense 相机支持
 realsense = [
     "pyrealsense2>=2.55.0",
 ]
 
-# ROS支持
+# ROS 支持
 ros = [
     "rospkg",
     "pexpect",
 ]
 
-# 数据增强和AI生成模块
+# 数据增强和 AI 生成模块
 randomain = [
     "safetensors",
     "transformers>=4.28.1",
@@ -150,7 +149,7 @@ visualization = [
     "imageio-ffmpeg>=0.4.9",
 ]
 
-# 开发和测试工具
+# 开发与测试
 dev = [
     "pytest>=8.1.0",
     "pytest-cov>=5.0.0",
@@ -159,94 +158,93 @@ dev = [
     "cmake>=3.29.0",
 ]
 
-# 完整安装 - 包含所有功能模块（除了dev）
-full = [
-    "discoverse[lidar]",
-    "discoverse[gs]", 
-    "discoverse[xml-editor]",
-    "discoverse[act]",
-    "discoverse[diffusion-policy]",
-    "discoverse[rdt]",
-    "discoverse[data-collection]",
-    "discoverse[realsense]",
-    "discoverse[ros]",
-    "discoverse[randomain]",
-    "discoverse[visualization]",
-]
-
 # 机器学习相关依赖组合
 ml = [
-    "discoverse[act]",
-    "discoverse[diffusion-policy]", 
-    "discoverse[rdt]",
-    "discoverse[data-collection]",
-    "discoverse[visualization]",
+    "material-sorting-client[act]",
+    "material-sorting-client[diffusion-policy]",
+    "material-sorting-client[rdt]",
+    "material-sorting-client[data-collection]",
+    "material-sorting-client[visualization]",
 ]
 
 act_full = [
-    "discoverse[act]",
-    "discoverse[data-collection]",
-    "discoverse[visualization]",    
+    "material-sorting-client[act]",
+    "material-sorting-client[data-collection]",
+    "material-sorting-client[visualization]",
 ]
 
 dp_full = [
-    "discoverse[diffusion-policy]", 
-    "discoverse[data-collection]",
-    "discoverse[visualization]",    
+    "material-sorting-client[diffusion-policy]",
+    "material-sorting-client[data-collection]",
+    "material-sorting-client[visualization]",
 ]
 
 rdt_full = [
-    "discoverse[rdt]",
-    "discoverse[data-collection]",
-    "discoverse[visualization]",    
+    "material-sorting-client[rdt]",
+    "material-sorting-client[data-collection]",
+    "material-sorting-client[visualization]",
 ]
 
 # 硬件集成相关依赖组合
 hardware = [
-    "discoverse[realsense]",
-    "discoverse[ros]",
+    "material-sorting-client[realsense]",
+    "material-sorting-client[ros]",
+]
+
+# 完整安装 - 包含所有功能模块 (除了 dev; gs 已在主依赖)
+full = [
+    "material-sorting-client[lidar]",
+    "material-sorting-client[xml-editor]",
+    "material-sorting-client[act]",
+    "material-sorting-client[diffusion-policy]",
+    "material-sorting-client[rdt]",
+    "material-sorting-client[data-collection]",
+    "material-sorting-client[realsense]",
+    "material-sorting-client[ros]",
+    "material-sorting-client[randomain]",
+    "material-sorting-client[visualization]",
 ]
 
 [project.urls]
-Homepage = "https://air-discoverse.github.io/"
 Repository = "https://github.com/TATP-233/DISCOVERSE"
-Documentation = "https://air-discoverse.github.io/"
-"Bug Tracker" = "https://github.com/TATP-233/DISCOVERSE/issues"
-
-[project.scripts]
-# 命令行工具入口点
-discoverse-check = "check_installation:main"
 
 [tool.setuptools.packages.find]
-include = ["discoverse*"]
-exclude = ["tests*", "submodules*", "policies*"]
-
-[tool.setuptools.dynamic]
-version = {attr = "discoverse.__version__"}
+include = ["discoverse*", "core*", "control*", "policy*", "ros*", "yolo*", "tests*"]
+exclude = ["example*", "recording*"]
 
 [tool.setuptools.package-data]
-discoverse = ["*.xml", "*.yaml", "*.yml", "*.json"]
+discoverse = ["*.xml", "*.yaml", "*.yml", "*.json", "*.mjcf"]
 
-# 项目特定的配置
-[tool.black]
-line-length = 88
-target-version = ['py38']
-include = '\.pyi?$'
-extend-exclude = '''
-/(
-  submodules
-  | policies
-)/
-'''
+# ── ruff: 静态检查 / 格式化 ─────────────────────────────────────────────
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+# 第三方库 (discoverse 框架 / yolo 感知 / scripts 工具) 不纳入检查
+extend-exclude = ["discoverse", "yolo", "libs", "scripts"]
 
-[tool.isort] 
-profile = "black"
-skip_gitignore = true
-extend_skip = ["submodules", "policies"]
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "DOC"]
+ignore = [
+    "DOC201",  # 函数文档由 docstring 约定控制, 不强求 return 段
+]
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-python_files = "test_*.py"
-python_classes = "Test*"
-python_functions = "test_*"
-addopts = "--verbose --tb=short" 
+[tool.ruff.lint.per-file-ignores]
+# client.py 是入口, 允许 sys.path hack 与顶层 import
+"client.py" = ["E402"]
+# 测试文件允许宽松断言
+"tests/*" = ["B011"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+# ── mypy: 类型检查 ──────────────────────────────────────────────────────
+[tool.mypy]
+python_version = "3.10"
+exclude = ["discoverse/", "yolo/", "control/libs/", "scripts/"]
+strict = false
+check_untyped_defs = true
+disallow_untyped_defs = false
+warn_unused_ignores = true
+no_implicit_optional = true
+ignore_missing_imports = true

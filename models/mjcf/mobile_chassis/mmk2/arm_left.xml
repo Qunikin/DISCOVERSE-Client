@@ -36,7 +36,7 @@
               <geom rgba="0.1 0.1 0.1 1" mesh="camera_stand" class="visual"/>
               <body pos="-0.105 0 -0.12" euler="3.1416 0 1.5708">
                 <site name="left_cam" euler="3.1416 0 0" size='0.001' type='sphere'/>
-                <camera name="lft_handeye" euler="-0.5236 0 0" fovy="72.5376526571421"/>
+                <camera name="lft_handeye" euler="-0.5236 0 0" fovy="42.58"/>
               </body>
               <site name="lft_endpoint" pos='0 0 0' euler="0 -1.5708 0" size='0.001' type='sphere'/>
               <body name="lft_finger_right_link" pos="0 0 0">
@@ -48,7 +48,7 @@
                 <geom condim="4" solimp="2 1 0.01" solref="0.01 1" friction="1 0.005 0.0001" type="box" pos="-0.036 0.002 0.0" size="0.012 0.002 0.03" rgba="1 0 0 0.00"/>
                 <geom mesh="right" rgba="0.1 0.1 0.1 1" class="visual"/> -->
                 <!-- or -->
-                <geom condim="4" solimp="2 1 0.01" solref="0.01 1" friction="1 0.005 0.0001" type="mesh" mesh="right" rgba="0.1 0.1 0.1 1"/>
+                <geom condim="4" solimp="2 1 0.01" solref="0.01 1" friction="4.0 0.08 0.005" type="mesh" mesh="right" rgba="0.1 0.1 0.1 1"/>
                 <!-- ==================================================================================== -->
               </body>
               <body name="lft_finger_left_link" pos="0 0 0">
@@ -60,7 +60,7 @@
                 <geom condim="4" solimp="2 1 0.01" solref="0.01 1" friction="1 0.005 0.0001" type="box" pos="-0.036 -0.002 0.0" size="0.012 0.002 0.03" rgba="1 0 0 0.00"/>
                 <geom mesh="left" rgba="0.1 0.1 0.1 1" class="visual"/> -->
                 <!-- or -->
-                <geom condim="4" solimp="2 1 0.01" solref="0.01 1" friction="1 0.005 0.0001" type="mesh" mesh="left" rgba="0.1 0.1 0.1 1"/>
+                <geom condim="4" solimp="2 1 0.01" solref="0.01 1" friction="4.0 0.08 0.005" type="mesh" mesh="left" rgba="0.1 0.1 0.1 1"/>
                 <!-- ==================================================================================== -->
               </body>
             </body>

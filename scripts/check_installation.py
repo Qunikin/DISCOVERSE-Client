@@ -313,7 +313,7 @@ def main():
             if module in install_map:
                 print(f"   pip install -e \".[{install_map[module]}]\"  # {module}")
     
-    print(f"\n📖 Detailed Guide / 详细安装指南: README_zh.md")
+    print(f"\n📖 Detailed Guide / 详细安装指南: INSTALL.md")
     print(f"🐛 Report Issues / 遇到问题请访问: https://github.com/TATP-233/DISCOVERSE/issues")
 
 if __name__ == "__main__":

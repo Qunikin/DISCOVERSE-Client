@@ -1,6 +1,0 @@
-task_name: stack_block
-task_path: examples/tasks_airbot_play/stack_block.py
-
-obs_keys: [ 'jq', 'image0', 'image1']
-max_steps: 300
-eval_num: 5

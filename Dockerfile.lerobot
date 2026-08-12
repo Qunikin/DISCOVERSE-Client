@@ -1,0 +1,47 @@
+# Dockerfile.v2 — material_sorting:offline-client_v2
+#
+# 基于 offline-client (ROS2 Humble + py3.10 + torch 2.8.0+cu128)。
+# 环境分工 (只有推理用 venv, 其余全用系统环境):
+#   - 主进程 client.py (状态机/YOLO/ROS): 系统 python, 与 v1 一致
+#   - SmolVLA 推理: 独立子进程, 用 /opt/lerobot-venv/bin/python 运行
+#     (policy/smolvla/process.py, 纯计算, 管道协议, 零
+#     ROS/mujoco/ultralytics 依赖)
+#
+# 构建: docker build -f client/Dockerfile.v2 -t material_sorting:offline-client_v2 .
+# 运行: docker_client_v2.sh
+
+FROM material_sorting:offline-client
+
+# ── 系统库: lerobot 依赖的 ffmpeg/构建工具 ──────────────────────────────
+# 主源已是清华源; sources.list.d 的 CUDA/PPA/ROS2 国外源拖慢 update →
+# 只更新主源 (目标包全部在 Ubuntu 主源)。
+RUN apt-get -o Dir::Etc::sourceparts=- update && \
+    apt-get -o Dir::Etc::sourceparts=- install -y --no-install-recommends \
+        ffmpeg libavcodec-dev build-essential cmake git \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── pip 镜像源 + 大 timeout (国内网络) ──────────────────────────────────
+ENV PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+    PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn \
+    PIP_TIMEOUT=120 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_NO_CACHE_DIR=1
+
+# ── 独立 venv (仅推理子进程使用) ───────────────────────────────────────
+RUN python3 -m venv /opt/lerobot-venv
+
+# ── 基础依赖 (cu128 与系统同版; numpy/scipy 钉参照版本防 resolver 冲突) ─
+RUN /opt/lerobot-venv/bin/pip install --upgrade pip && \
+    /opt/lerobot-venv/bin/pip install \
+        torch==2.8.0 torchvision==0.23.0 \
+        numpy==2.2.6 scipy==1.15.3 pyyaml
+
+# ── lerobot 0.3.2 + smolvla extra ──────────────────────────────────────
+RUN /opt/lerobot-venv/bin/pip install "lerobot[smolvla]==0.3.2"
+
+# ── 验证: torch CUDA + lerobot 导入 (须完整路径, smolvla 包无导出) ──────
+RUN /opt/lerobot-venv/bin/python -c "import torch, torchvision; \
+    print('torch', torch.__version__, torch.version.cuda); \
+    print('torchvision', torchvision.__version__)" && \
+    /opt/lerobot-venv/bin/python -c "from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy; print('lerobot ok')" && \
+    /opt/lerobot-venv/bin/python -c "import numpy, scipy, yaml; print('base ok')"

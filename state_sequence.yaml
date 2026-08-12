@@ -1,0 +1,155 @@
+#todo state_sequence.yaml — 任务步骤序列
+#
+# *结构: taskN: {<step>: {manip: func, 字段: 值, ...}}
+#
+# *字段:
+#   manip       操控: perceive / move_arm / move_dualarm / hoist / lower /
+#                     raise_head_slide / arm_reset / rotate / move_forward /
+#                     reverse / smolvla* / act*
+#   target      None | 感知缓存键 | [x,y,z] 坐标 | eval 表达式
+#   offset      [x, y] (rotate/move_forward 相对 target 的偏移; target=None 时即世界坐标)
+#   offset_z    hoist 高度偏移 (target 高度 + offset_z; target=None 时正=上升)
+#   raw_off     move_arm 相对目标的 [前, 左, 上] 偏移 (机器人系, 按 base_yaw 变换)
+#   raw_grip    夹爪开度 (0=闭合, 1=全开)
+#   raw_rot     arm_base 系 zyx euler (rad), 与朝向无关 (同姿态同值)
+#   side        move_arm: r / l / both
+#   yaw         move_forward 到达后朝向 (缺省 = 指向目标点)
+#   speed       rotate/move_forward 最大轮速(弃用)
+#   dist        reverse 后退距离
+#   settle      步骤进入后最少停留秒数 (动作完成且时间满足才推进)
+#   timeout     单步超时秒数 (默认 30), 超时强制推进
+#
+# *表达式(control/pathfinding.py):
+#   指令:    target_body(i) / place_world(i) / place_type(i)
+#   场地:    endzone() / shelf(i) / table()
+#   动态:    targets(key) → 感知缓存查询
+#
+# *policy 步骤 (venv lerobot):
+#   ckpt        lerobot 检查点目录 (相对 /workspace/baseline）
+#   task        语言指令
+#   cfg         推理配置 yaml (缺省 policy/smolvla/infer.yaml)
+#
+# *core 控制中心：
+#   TASK_TIMEOUT步骤超时
+#   SPEED       全局动作速度系数 
+#   SEQUENCE    动作配置文件
+
+# ── task0: 桌面箱 → 货架 ──────────────────────────────
+task0:
+    # find 
+  0:  {manip: perceive, target: 'target_body(0)'}
+  1:  {manip: move_forward, target: 'target_body(0)', offset: [0.00, -0.7]}
+  2:  {manip: rotate, target: 'target_body(0)', offset: [0.0, 0.0]}
+  3:  {manip: hoist, target: 'table()', offset_z: 0.1, head_pitch: 0.0}
+    # pick
+  4:  {manip: move_arm, target: 'target_body(0)',
+      raw_off: [ 0.06, 0.210, -0.04], raw_grip: 0.3,
+      raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both,}
+  5:  {manip: move_arm, target: 'target_body(0)',
+      raw_off: [-0.07, 0.200, -0.04], raw_grip: 0.9,
+      raw_rot: [pi/2.1, 0, pi/2+pi/2.1], side: both}
+  6:  {manip: move_arm, target: 'target_body(0)',
+      raw_off: [-0.07, 0.128, -0.04], raw_grip: 1.0,
+      raw_rot: [pi/2.1, 0, pi/2+pi/2.1], side: both}
+  7:  {manip: move_arm, target: 'target_body(0)',
+      raw_off: [-0.02, 0.128,  0.04], raw_grip: 1.0,
+      raw_rot: [pi/1.8, 0, pi/2+pi/2.1], side: both}
+  8:  {manip: raise_head_slide}
+    # transfer
+  9:  {manip: move_forward, target: 'place_world(0)', offset: [1.25, 0.0]}
+  10: {manip: hoist, target: 'place_world(0)', offset_z: 0.10, head_pitch: 0.0}
+  11: {manip: move_forward, target: 'place_world(0)', offset: [0.75, 0.0]}
+  12: {manip: rotate, target: 'place_world(0)', offset: [0.0, 0.0]}
+    # put
+  13: {manip: move_arm, target: 'place_world(0)',
+      raw_off: [-0.03, 0.220, 0.03], raw_grip: 0.6,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}    
+  14: {manip: reverse, dist: 0.8}
+  15: {manip: arm_reset}
+
+
+# ── task1: 货架箱 → 桌侧 ──────────────────────────────
+task1:
+    # find
+  0:  {manip: hoist, target: 'shelf(2)', offset_z: 0.3, head_pitch: 0.00}
+  1:  {manip: perceive, target: 'target_body(1)'}
+  2:  {manip: hoist, target: 'target_body(1)', offset_z: 0.06, head_pitch: 0.0}
+  3:  {manip: perceive, target: 'target_body(1)'}
+  4:  {manip: hoist, target: 'target_body(1)', offset_z: 0.06, head_pitch: 0.0}
+  5:  {manip: perceive, target: 'target_body(1)'}
+  6:  {manip: move_forward, target: 'shelf(2)', offset: [0.65, 0.0, 0.0]}
+    # pick
+  7:  {manip: move_arm, target: 'target_body(1)',
+      raw_off: [ 0.06, 0.210, -0.02], raw_grip: 0.3,
+      raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both}
+  8:  {manip: move_arm, target: 'target_body(1)',
+      raw_off: [-0.05, 0.200, -0.02], raw_grip: 0.9,
+      raw_rot: [pi/2.1, 0, pi/2+pi/2.1], side: both}
+  9:  {manip: move_arm, target: 'target_body(1)',
+      raw_off: [-0.05, 0.128, -0.02], raw_grip: 1.0,
+      raw_rot: [pi/2.1, 0, pi/2+pi/2.1], side: both}
+  10: {manip: move_arm, target: 'target_body(1)',
+      raw_off: [-0.02, 0.128,  0.04], raw_grip: 1.0,
+      raw_rot: [pi/1.8, 0, pi/2+pi/2.1], side: both}
+  11: {manip: reverse, dist: 1.2 }
+  12: {manip: raise_head_slide}
+    # transfer
+  13: {manip: move_forward, target: 'place_world(1)', offset: [0.0, -0.7]}
+  14: {manip: rotate, target: 'place_world(1)', offset: [0.0, 0.0]}
+  15: {manip: hoist, target: 'place_world(1)', offset_z: 0.14, head_pitch: 0.0}
+    # put
+  16: {manip: move_arm, target: 'place_world(1)',
+      raw_off: [-0.03, 0.210, 0.03], raw_grip: 0.6,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}
+  17: {manip: move_arm, target: 'place_world(1)',
+      raw_off: [ 0.10, 0.200, 0.06], raw_grip: 0.6,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}         
+  18: {manip: arm_reset}
+
+# ── task2: 白障顶箱 → 白障左 ───────────────────
+task2:
+    # find
+  0:  {manip: move_forward, target: 'table()', offset: [0.0,-0.7]}
+  1:  {manip: rotate, target: 'table()', offset: [0.0, 0.0]}
+  2:  {manip: hoist, target: 'table()', offset_z: 0.18, head_pitch: -0.3}
+  3:  {manip: perceive, target: 'target_body(2)'}
+    # pick
+  4:  {manip: move_arm, target: 'target_body(2)',
+      raw_off: [ 0.10, 0.155, -0.07], raw_grip: 0.3,
+      raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both}
+  5:  {manip: move_arm, target: 'target_body(2)',
+      raw_off: [-0.06, 0.155, -0.07], raw_grip: 0.9,
+      raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both}
+  6:  {manip: move_arm, target: 'target_body(2)',
+      raw_off: [-0.06, 0.095, -0.07], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}
+  7:  {manip: move_arm, target: 'target_body(2)',
+      raw_off: [ 0.02, 0.094, -0.06], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}
+  8:  {manip: hoist, target: 'table()', offset_z: 0.32, head_pitch: 0.0}
+    # transfer
+  9:  {manip: move_forward, target: 'place_world(2)', offset: [1.25, 0.05]}
+  10: {manip: rotate, target: 'place_world(2)', offset: [0.0, 0.0]}
+  11: {manip: hoist, target: 'place_world(2)', offset_z: 0.12, head_pitch: 0.0}
+  12: {manip: move_forward, target: 'place_world(2)', offset: [0.9, 0.05]}
+    # put
+  13: {manip: move_arm, target: 'place_world(2)',
+      raw_off: [0.16, 0.095, 0.02], raw_grip: 1.0,
+      raw_rot: [pi/2.2, 0, pi/2+pi/2.0], side: both}
+  14: {manip: move_arm, target: 'place_world(2)',
+      raw_off: [0.16, 0.125, 0.02], raw_grip: 1.0,
+      raw_rot: [pi/2.2, 0, pi/2+pi/2.0], side: both}
+  15: {manip: move_arm, target: 'place_world(2)',
+      raw_off: [0.32, 0.120, 0.02], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0],  side: both}
+  16: {manip: move_arm, target: 'place_world(2)',
+      raw_off: [0.16, 0.070, 0.02], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}
+  17: {manip: arm_reset}
+# # ── task3: 返回结束区 ───────────────────────────────
+task3:
+  0: {manip: rotate, target: endzone(), offset: [0.0, 0.0]}
+  1: {manip: move_forward, target: endzone(), offset: [0.0, 0.0]}
+  2: {manip: rotate, target: endzone(), offset: [0.0, 1.0]}
+  3: {manip: raise_head_slide}
+#taskN<10

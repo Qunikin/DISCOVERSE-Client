@@ -1,14 +1,12 @@
-import os
 import mujoco
 from scipy.spatial.transform import Rotation
 
-from discoverse import DISCOVERSE_ROOT_DIR
 from discoverse.utils import get_site_tmat
 
 class MMK2FK:
     def __init__(self, mjcf_path=None):
         if mjcf_path is None:
-            mjcf_path = os.path.join(DISCOVERSE_ROOT_DIR, "models/mjcf/mmk2_floor.xml")
+            raise ValueError("MMK2FK requires an explicit mjcf_path in this task package")
         self.mj_model = mujoco.MjModel.from_xml_path(mjcf_path)
         self.mj_data = mujoco.MjData(self.mj_model)
     
@@ -151,4 +149,3 @@ if __name__ == "__main__":
 
     print("Left end effector pose: ", fk.get_left_endeffector_pose())
     print("Right end effector pose: ", fk.get_right_endeffector_pose())
-

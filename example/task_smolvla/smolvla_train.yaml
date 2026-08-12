@@ -1,0 +1,30 @@
+dataset:
+  repo_id: move_arm
+  root: ./data/move_arm
+
+policy:
+  type: smolvla
+  vlm_model_name: "/root/autodl-tmp/SmolVLM2-500M-Video-Instruct"
+  # ↑ 训练宿主路径; smolvla_train.sh 会用 --policy.vlm_model_name
+  #   覆盖为本地 ckpt/SmolVLM2-500M-Video-Instruct (无需修改此文件)
+  load_vlm_weights: true
+  device: cuda
+  chunk_size: 30
+  n_action_steps: 1
+  use_amp: false  
+  push_to_hub: false
+output_dir: ./outputs/smolvla_arm
+batch_size: 128
+job_name: smolvla_arm
+resume: false
+seed: 42
+num_workers: 12
+steps: 50000
+eval_freq: -1
+log_freq: 500
+save_checkpoint: true
+save_freq: 10000
+use_policy_training_preset: true
+
+wandb:
+  enable: false

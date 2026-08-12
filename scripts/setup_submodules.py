@@ -79,37 +79,37 @@ def detect_installed_modules():
     """Detect which optional modules are installed."""
     installed_modules = []
     
+    # Try detecting via pkg_resources first (setuptools-based environments)
     try:
         import pkg_resources
-        
-        # Get the discoverse package info
         try:
             pkg = pkg_resources.get_distribution('discoverse')
-            # This is a simplified detection - in reality you might want to check 
-            # the actual installed dependencies
+            # Could use pkg.requires() here for more precise detection in the future
         except:
             pass
-            
-        # Alternative: try importing specific modules to detect installation
-        test_imports = {
-            'gs': ['torch', 'gsplat'],
-            'lidar': ['taichi'],
-            'xml-editor': ['PyQt5'],
-            'act': ['einops', 'hydra'],
-            'randomain': ['transformers', 'safetensors'],
-            'rdt': ['diffusers', 'timm'],
-            'diffusion-policy': ['zarr', 'numba'],
-        }
-        
-        for module, imports in test_imports.items():
-            try:
-                for imp in imports:
-                    __import__(imp)
-                installed_modules.append(module)
-            except ImportError:
-                continue
-                
     except ImportError:
+        pass  # pkg_resources not available (e.g. uv-managed envs), fall through to import-based detection
+    
+    # Import-based detection: try importing key packages for each module
+    test_imports = {
+        'gs': ['torch', 'gsplat'],
+        'lidar': ['taichi'],
+        'xml-editor': ['PyQt5'],
+        'act': ['einops', 'hydra'],
+        'randomain': ['transformers', 'safetensors'],
+        'rdt': ['diffusers', 'timm'],
+        'diffusion-policy': ['zarr', 'numba'],
+    }
+    
+    for module, imports in test_imports.items():
+        try:
+            for imp in imports:
+                __import__(imp)
+            installed_modules.append(module)
+        except ImportError:
+            continue
+    
+    if not installed_modules:
         print("⚠️  Cannot detect installed modules automatically / 无法自动检测已安装模块")
         print("   Please specify modules manually or install all submodules / 请手动指定模块或安装所有子模块")
     

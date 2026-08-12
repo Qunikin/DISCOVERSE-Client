@@ -1,0 +1,144 @@
+"""process.py — ACT 推理服务子进程 (venv python 运行)。
+
+纯计算进程, stdin/stdout 管道协议 (行式 JSON + infer 附带定长图像体)。
+与 smolvla process 的差异: 无 vlm_path/task; start 返回权重 chunk_size。
+日志走 stderr (继承主进程 → info.log), 不污染 stdout 协议。
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+
+import numpy as np
+
+
+def _load_policy(ckpt_dir: str, device: str):
+    """加载 ACT 策略 (from_pretrained 自动分发, 统计内嵌权重)。"""
+    from lerobot.policies.act.modeling_act import ACTPolicy
+
+    policy = ACTPolicy.from_pretrained(ckpt_dir)
+    policy.eval()
+    policy.to(device)
+    return policy
+
+
+def _log(msg: str) -> None:
+    print(f"[act-proc] {msg}", file=sys.stderr, flush=True)
+
+
+class ACTProc:
+    """子进程主循环: 读指令 → 加载/推理 → 写响应。"""
+
+    def __init__(self) -> None:
+        self._policy = None
+        self._ckpt = None              # 已加载检查点 (同 ckpt 复用)
+        self._device = "cuda"
+        self._n_cams = 3
+        self._img_h = 480
+        self._img_w = 640
+        self._n_action_steps = 40
+
+    # ── 协议 IO ──────────────────────────────────────────────────────
+
+    def _send(self, msg: dict) -> None:
+        sys.stdout.write(json.dumps(msg) + "\n")
+        sys.stdout.flush()
+
+    def _recv(self) -> dict:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            raise EOFError("stdin closed")
+        msg = json.loads(line.decode("utf-8"))
+        if msg.get("cmd") == "infer":
+            n = self._n_cams * self._img_h * self._img_w * 3
+            body = sys.stdin.buffer.read(n)
+            if len(body) != n:
+                raise EOFError(f"image body short: {len(body)}/{n}")
+            msg["_body"] = np.frombuffer(body, np.uint8).reshape(
+                (self._n_cams, self._img_h, self._img_w, 3))
+        return msg
+
+    # ── 命令处理 ─────────────────────────────────────────────────────
+
+    def _cmd_start(self, msg: dict) -> None:
+        self._device = str(msg.get("device", "cuda"))
+        self._n_cams = int(msg.get("n_cams", 3))
+        self._img_h = int(msg.get("img_h", 480))
+        self._img_w = int(msg.get("img_w", 640))
+        self._n_action_steps = int(msg.get("n_action_steps", 40))
+        ckpt = str(msg["ckpt"])
+        t0 = time.perf_counter()
+        if self._policy is None or self._ckpt != ckpt:
+            _log(f"loading ckpt={ckpt} device={self._device}")
+            # 加载期 lerobot/torch 打印 stdout → 重定向保护协议
+            real_stdout = sys.stdout
+            sys.stdout = sys.stderr
+            try:
+                self._policy = _load_policy(ckpt, self._device)
+            finally:
+                sys.stdout = real_stdout
+            self._ckpt = ckpt
+            _log(f"loaded in {time.perf_counter() - t0:.1f}s")
+        else:
+            _log(f"reuse ckpt={ckpt} (已加载)")
+        # 推理时覆盖训练 config 的 n_action_steps (对齐动作队列长度)
+        self._policy.config.n_action_steps = self._n_action_steps
+        self._policy.reset()
+        chunk = int(getattr(self._policy.config, "chunk_size", 40))
+        self._send({"status": "loaded", "chunk_size": chunk})
+
+    def _cmd_infer(self, msg: dict) -> None:
+        import torch
+
+        batch = {"observation.state": torch.from_numpy(
+            np.asarray(msg["state"], np.float32)).unsqueeze(0)
+            .to(self._device)}
+        for i in range(self._n_cams):
+            img = msg["_body"][i].astype(np.float32) / 255.0
+            batch[f"observation.images.cam_{i}"] = torch.from_numpy(
+                np.ascontiguousarray(img)).permute(2, 0, 1).unsqueeze(0) \
+                .to(self._device)
+        # ACT 无语言指令 (模型由 ckpt 区分), 不设 batch["task"]
+        pred = self._policy.predict_action_chunk(batch)
+        chunk = np.asarray(pred[0].cpu().numpy(), float)
+        if chunk.ndim == 1:
+            chunk = chunk[None, :]
+        self._send({"action": chunk.tolist()})
+
+    def _cmd_stop(self, msg: dict) -> None:
+        self._send({"status": "stopped"})
+
+    # ── 主循环 ───────────────────────────────────────────────────────
+
+    def run(self) -> None:
+        self._send({"status": "ready"})
+        while True:
+            try:
+                msg = self._recv()
+            except (EOFError, ValueError) as exc:
+                _log(f"recv end: {exc}")
+                return
+            cmd = msg.get("cmd")
+            try:
+                if cmd == "start":
+                    self._cmd_start(msg)
+                elif cmd == "infer":
+                    self._cmd_infer(msg)
+                elif cmd == "stop":
+                    self._cmd_stop(msg)
+                    return
+                else:
+                    raise ValueError(f"unknown cmd: {cmd}")
+            except Exception as exc:  # noqa: BLE001 — 协议层兜底
+                _log(f"cmd {cmd} error: {exc}")
+                self._send({"error": str(exc)})
+                return
+
+
+def main() -> None:
+    ACTProc().run()
+
+
+if __name__ == "__main__":
+    main()
