@@ -321,7 +321,7 @@ task0 step4 smolvla                          # 步骤进入 (与 yaml 键对齐)
 
 ```bash
 # 一键闭环 (conda discoverse 环境):
-bash example/task_smolvla/collect_hand.sh all    # 1. 采集 6×N episodes → data/move_arm
+bash example/task_smolvla/collect_hand.sh all    # 1. 采集 8×N episodes → datasets/move_arm
 bash example/task_smolvla/smolvla_train.sh       # 2. 训练 → outputs/smolvla_arm/
 cp -r outputs/smolvla_arm/checkpoints/last/pretrained_model ckpt/smolvla_arm/checkpoints/last/
 python example/task_smolvla/smolvla_infer.py -d  # 3. 推理测试
@@ -340,7 +340,7 @@ python example/task_act/act_infer_te.py
 pick: 盒子抬离初始面 > 4cm 且方向位移 > 10cm (桌侧面朝 +y 判 |Δy|, 货架面朝 -x 判 |Δx|);
 put/push: 抓取段抱起成功 (`_pick_ok`) 且落点进入放置原点半径 20cm (货架场景加 z 容差 16cm)。
 失败不保存、同一 idx 重采 (换随机种子), 连续失败 5 次 (`RETRY_LIMIT`) 跳过该 idx。
-数据落盘在 `client/baseline/data/move_arm` (editable 安装已指向本目录, 不再写入旧 DISCOVERSE 仓库)。
+数据落盘在 `client/baseline/datasets/move_arm` (editable 安装已指向本目录, 不再写入旧 DISCOVERSE 仓库)。
 
 **详细文档: [`example/README.md`](example/README.md)** — 环境准备、数据格式、
 采集/训练参数、推理测试、常见问题。

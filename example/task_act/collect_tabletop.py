@@ -84,8 +84,8 @@ class SimNode(MMK2TaskBase):
         wb_hx, wb_hy, wb_hz = 0.092, 0.1205, 0.085
         bx_hx, bx_hy, bx_hz = 0.12, 0.08, 0.095
         table_z = 0.834
-        left_x_min, left_x_max = -1.20, wb_x - wb_hx - bx_hx - 0.08
-        right_x_min, right_x_max = wb_x + wb_hx + bx_hx + 0.08, -0.10
+        left_x_min, left_x_max = -1.20, wb_x - wb_hx - bx_hx - 0.15
+        right_x_min, right_x_max = wb_x + wb_hx + bx_hx + 0.15, -0.10
         pos_x = rng.uniform(left_x_min, left_x_max) if rng.random() < 0.5 else rng.uniform(right_x_min, right_x_max)
         pos_y = rng.uniform(2.00, 2.20)
         return pos_x, pos_y, table_z, [0.0, 0.0, 0.0], "TABLESIDE"
@@ -186,7 +186,7 @@ class SimNode(MMK2TaskBase):
         import mujoco
         mujoco.mj_forward(self.mj_model, self.mj_data)
 
-        target_arm_z = box_z + 0.04
+        target_arm_z = box_z + 0.06
         cur_arm_z = float(self.sensor_lftarm_ep[2])
         cur_slide = 0.12
         delta_z = target_arm_z - cur_arm_z
@@ -307,13 +307,13 @@ def run_task(args=None):
     # ── build step table ──
     # 0-3: 抓取  4-5: 放置  6: 收回
     _raw_steps = {
-        0: ([ 0.16, 0.140,-0.02], 0.3, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.6 ]),
-        1: ([-0.02, 0.135,-0.02], 0.9, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.0 ]),
-        2: ([-0.02, 0.105, 0.03], 1.0, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.0 ]),
-        3: ([ 0.16, 0.106, 0.08], 1.0, [np.pi/1.9 + np.pi/2,  0, np.pi/2 + np.pi/2.1 ]),
-        4: ([-0.02, 0.105, 0.03], 1.0, [np.pi/1.9 + np.pi/2,  0, np.pi/2 + np.pi/2.1 ]),
-        5: ([-0.02, 0.130,-0.01], 0.9, [np.pi/2.0 + np.pi/2,  0, np.pi/2 + np.pi/2.0 ]),
-        6: ([ 0.16, 0.140, 0.00], 0.3, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.6 ]),
+        0: ([ 0.16, 0.160,-0.01], 0.3, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.6 ]),
+        1: ([ 0.00, 0.160,-0.01], 0.9, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.1 ]),
+        2: ([ 0.00, 0.092, 0.00], 1.0, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.1 ]),
+        3: ([ 0.12, 0.093, 0.06], 1.0, [np.pi/2.0 + np.pi/2,  0, np.pi/2 + np.pi/2.1 ]),
+        4: ([-0.02, 0.092, 0.03], 1.0, [np.pi/2.0 + np.pi/2,  0, np.pi/2 + np.pi/2.1 ]),
+        5: ([-0.02, 0.160,-0.01], 0.9, [np.pi/2.0 + np.pi/2,  0, np.pi/2 + np.pi/2.1 ]),
+        6: ([ 0.16, 0.160, 0.00], 0.3, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.6 ]),
     }
 
     stm = SimpleStateMachine()

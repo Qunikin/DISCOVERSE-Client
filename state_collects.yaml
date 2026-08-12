@@ -1,0 +1,23 @@
+config: 
+  use_vedios: false
+
+collect1:
+  repo_id: move_arm
+  dataA: 
+    task: 0
+    step: (4,7)
+    datasize: 5
+    description: "Pick up the box in front"
+  dataB:
+    task: 0
+    step: (13,13)
+    datasize: 5
+    description: "Put down the box in hand"
+
+collect2:
+  repo_id: move_to_shelf
+  dataA:
+    task: 0
+    step: (8,12)
+    datasize: 5
+    description: "Move to the front of the shelf"

@@ -169,7 +169,7 @@ class SimNode(MMK2TaskBase):
         box_z = self.mj_data.qpos[base_idx + 2]
 
         table_south_y = 1.915
-        robot_table_margin = 0.6
+        robot_table_margin = 0.5
         robot_x = box_x
         robot_y = table_south_y - robot_table_margin
 
@@ -316,13 +316,13 @@ def run_task(args=None):
     # ── build step table ──
     # 0-3: 抓取  4-5: 放回  6: 收回  7: 归位
     _raw_steps = {
-        0: ([ 0.16, 0.160, 0.00], 0.3, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.6 ]),
-        1: ([-0.01, 0.156,-0.01], 0.9, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.0 ]),
+        0: ([ 0.16, 0.172, 0.00], 0.3, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.6 ]),
+        1: ([-0.01, 0.172,-0.01], 0.9, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.0 ]),
         2: ([-0.02, 0.130, 0.03], 1.0, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.0 ]),
         3: ([ 0.20, 0.131, 0.08], 1.0, [np.pi/1.9 + np.pi/2,  0, np.pi/2 + np.pi/2.1 ]),
         4: ([-0.02, 0.130, 0.03], 1.0, [np.pi/1.9 + np.pi/2,  0, np.pi/2 + np.pi/2.1 ]),
-        5: ([-0.02, 0.156,-0.01], 0.9, [np.pi/2.0 + np.pi/2,  0, np.pi/2 + np.pi/2.0 ]),
-        6: ([ 0.16, 0.160, 0.00], 0.3, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.6 ]),
+        5: ([-0.02, 0.172,-0.01], 0.9, [np.pi/2.0 + np.pi/2,  0, np.pi/2 + np.pi/2.0 ]),
+        6: ([ 0.16, 0.172, 0.00], 0.3, [np.pi/2.1 + np.pi/2,  0, np.pi/2 + np.pi/2.6 ]),
     }
 
     stm = SimpleStateMachine()

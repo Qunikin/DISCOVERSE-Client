@@ -131,7 +131,7 @@ def init_lerobot(args, cfg: object, use_videos: bool = False) -> tuple:
         cfg.sync = False
     cfg.use_gaussian_renderer = args.use_gs
 
-    data_root = os.path.join(DISCOVERSE_ROOT_DIR, "data", args.repo_id)
+    data_root = os.path.join(DISCOVERSE_ROOT_DIR, "datasets", args.repo_id)
     meta_dir = os.path.join(data_root, "meta")
 
     resume = args.data_idx > 0 or os.path.isdir(meta_dir)

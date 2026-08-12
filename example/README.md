@@ -60,17 +60,17 @@ python -c "from discoverse.robots_env.mmk2_base import MMK2Base; print('discover
 
 ```bash
 cd example/task_smolvla
-bash collect_hand.sh pick    # 3×N: SHELF + TABLESIDE + TABLETOP
+bash collect_hand.sh pick    # 4×N: SHELF + TABLESIDE + TABLETOP 2N
 bash collect_hand.sh put     # 2×N: SHELF + TABLESIDE（不采 TABLETOP）
-bash collect_hand.sh push    # 1×N: SLOT_PUSH
-bash collect_hand.sh all     # 依次 pick + put + push = 6×N
+bash collect_hand.sh push    # 2×N: SLOT_PUSH（分两段各 N）
+bash collect_hand.sh all     # 依次 pick + put + push = 8×N
 ```
 
 - `DATA_SIZE`（脚本顶部，默认 80）：每种角色每模式的 episode 数
-- 数据合并到**同一数据集** `data/move_arm`，`data_idx` 全局连续分配防覆盖：
-  pick=0~3N-1、put=3N~5N-1、push=5N~6N-1
+- 数据合并到**同一数据集** `datasets/move_arm`，`data_idx` 全局连续分配防覆盖：
+  pick=0~4N-1、put=4N~6N-1、push=6N~8N-1
 - 输出格式：LeRobot Dataset（meta/episodes_stats.jsonl + parquet/videos），
-  与训练 `--dataset.root ./data/move_arm` 直接对接
+  与训练 `--dataset.root ./datasets/move_arm` 直接对接
 
 ### 2.2 ACT 数据集（`task_act/`）
 
@@ -80,7 +80,7 @@ bash collect_hand.sh all
 ```
 
 - 与 smolvla 相同的 4 个场景脚本，但**按模式分数据集**：
-  `data/arm_pick`（pick 模式）、`data/arm_put`（put 模式）、`data/arm_push`（push 模式）
+  `datasets/arm_pick`（pick 模式）、`datasets/arm_put`（put 模式）、`datasets/arm_push`（push 模式）
 - 与训练 `act_train.sh {pick|put|push}` 的 `REPO_ID` 一一对应
 
 ### 2.3 单场景调试
@@ -178,8 +178,8 @@ python act_infer.py --episodes 3           # 简化版（early-stop 收敛判定
 
 | 内容 | 路径 |
 |---|---|
-| SmolVLA 数据集 | `data/move_arm/` |
-| ACT 数据集 | `data/arm_pick/` `data/arm_put/` `data/arm_push/` |
+| SmolVLA 数据集 | `datasets/move_arm/` |
+| ACT 数据集 | `datasets/arm_pick/` `datasets/arm_put/` `datasets/arm_push/` |
 | SmolVLA 训练输出 | `outputs/smolvla_arm/` |
 | ACT 训练输出 | `outputs/act_{pick,put,push}/` |
 | SmolVLA 推理权重 | `ckpt/smolvla_arm/checkpoints/last/pretrained_model/` |

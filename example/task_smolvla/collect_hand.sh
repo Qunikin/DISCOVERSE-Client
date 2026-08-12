@@ -2,7 +2,7 @@
 # ============================================================================
 # collect_hand.sh — 批量采集 pick/put/push 数据集 (合并到同一数据集 move_arm)
 #
-# 所有模式数据均保存到同一 LeRobot 数据集 data/move_arm,
+# 所有模式数据均保存到同一 LeRobot 数据集 datasets/move_arm,
 # data_idx 全局连续分配, 避免 episode 覆盖:
 #   pick : idx 0  ~ 4N-1   (SHELF + TABLESIDE 各 N, TABLETOP 2N)
 #   put  : idx 4N ~ 6N-1   (SHELF + TABLESIDE 各 N, 不采 TABLETOP)
@@ -72,11 +72,16 @@ collect_push() {
     local TOTAL=$((DATA_SIZE * 2))
     echo "============================================"
     echo "  [PUSH] 开始采集 ${TOTAL} 推入数据 (idx ${PUSH_BASE}-$((PUSH_BASE + TOTAL - 1)))"
+    echo "  (分两段各 ${DATA_SIZE} 条, 避免长时间连续采集)"
     echo "============================================"
 
-    echo "▶ collect_slot_push (data_idx ${PUSH_BASE}-$((PUSH_BASE + TOTAL - 1)))"
+    echo "▶ [1/2] collect_slot_push (data_idx ${PUSH_BASE}-$((PUSH_BASE + DATA_SIZE - 1)))"
     MUJOCO_GL=egl python "$SCRIPT_DIR/collect_slot_push.py" \
-        --data_set_size "$TOTAL" --data_idx "$PUSH_BASE" --use_gs --auto
+        --data_set_size "$DATA_SIZE" --data_idx "$PUSH_BASE" --use_gs --auto
+
+    echo "▶ [2/2] collect_slot_push (data_idx $((PUSH_BASE + DATA_SIZE))-$((PUSH_BASE + TOTAL - 1)))"
+    MUJOCO_GL=egl python "$SCRIPT_DIR/collect_slot_push.py" \
+        --data_set_size "$DATA_SIZE" --data_idx "$((PUSH_BASE + DATA_SIZE))" --use_gs --auto
 
     echo "✓ [PUSH] 采集完成 (${TOTAL} episodes)"
 }

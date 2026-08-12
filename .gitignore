@@ -6,6 +6,7 @@
 *.pyc
 models/3dgs
 data
+datasets
 ckpt
 outputs
 *.DS_Store

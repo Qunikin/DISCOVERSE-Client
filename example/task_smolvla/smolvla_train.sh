@@ -67,7 +67,7 @@ export TORCH_BACKEND_CUDNN_BENCHMARK=1  # cuDNN 自动调优
 # export TORCH_DATALOADER_PIN_MEMORY=1  # 锁页内存 
 
 # ── 检查数据目录 ─────────────────────────────────────────────────────────────
-DATA_ROOT="${PROJECT_ROOT}/data"
+DATA_ROOT="${PROJECT_ROOT}/datasets"
 if [ ! -d "$DATA_ROOT/$REPO_ID/meta" ]; then
     echo ""
     echo "⚠  警告: 未找到 $REPO_ID 数据集 ($DATA_ROOT/$REPO_ID/meta/)"
@@ -118,7 +118,7 @@ runpy.run_module('lerobot.scripts.train', run_name='__main__', alter_sys=True)
 " \
     --config_path "$CONFIG_FILE" \
     --dataset.repo_id "$REPO_ID" \
-    --dataset.root "./data/${REPO_ID}" \
+    --dataset.root "./datasets/${REPO_ID}" \
     --policy.vlm_model_name "$VLM_PATH" \
     --output_dir "$OUTPUT_DIR" \
     $EXTRA_ARGS

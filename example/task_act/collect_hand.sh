@@ -2,20 +2,20 @@
 # ============================================================================
 # collect_hand.sh — 批量采集 pick/put/push 数据集 (分开采集, 各自独立数据集)
 #
-# 三种模式保存到各自的 LeRobot 数据集 (data/arm_pick, data/arm_put, data/arm_push),
+# 三种模式保存到各自的 LeRobot 数据集 (datasets/arm_pick, datasets/arm_put, datasets/arm_push),
 # data_idx 各自从 0 开始:
 #   pick : idx 0 ~ 4N-1   (SHELF + TABLESIDE 各 N, TABLETOP 2N, 数据集 arm_pick)
-#   put  : idx 0 ~ 2N-1   (SHELF + TABLESIDE 各 N, 不采 TABLETOP, 数据集 arm_put)
+#   put  : idx 0 ~ 3N-1   (SHELF 2N + TABLESIDE N, 不采 TABLETOP, 数据集 arm_put)
 #   push : idx 0 ~ 3N-1   (collect_slot_push 共 3N, 数据集 arm_push)
 #
 # 用法:
 #   bash collect_hand.sh pick   # 采集 4×N pick 数据
-#   bash collect_hand.sh put    # 采集 2×N put 数据 (无 TABLETOP)
+#   bash collect_hand.sh put    # 采集 3×N put 数据 (无 TABLETOP)
 #   bash collect_hand.sh push   # 采集 3×N push 数据
-#   bash collect_hand.sh all    # 依次采集 pick + put + push (9×N)
+#   bash collect_hand.sh all    # 依次采集 pick + put + push (10×N)
 #
 # 数量说明: pick 覆盖横竖两种盒子姿态 (TABLESIDE 竖 + TABLETOP/SHELF 横)
-# → 4N; put 仅两种横着场景 (SHELF + TABLESIDE) → 2N
+# → 4N; put 为 SHELF 2N + TABLESIDE N (横着两种场景, 货架加倍) → 3N
 #
 # 修改 DATA_SIZE 控制每种角色采集数量
 # ============================================================================
@@ -54,29 +54,38 @@ collect_pick() {
 
 collect_put() {
     echo "============================================"
-    echo "  [PUT] 开始采集 2×${DATA_SIZE} 放下数据 (idx ${PUT_BASE}-$((PUT_BASE + DATA_SIZE * 2 - 1)))  [不采 TABLETOP]"
+    echo "  [PUT] 开始采集 3×${DATA_SIZE} 放下数据 (idx ${PUT_BASE}-$((PUT_BASE + DATA_SIZE * 3 - 1)))  [SHELF 2N + TABLESIDE N, 不采 TABLETOP]"
     echo "============================================"
 
-    echo "▶ [1/2] SHELF put (data_idx $((PUT_BASE + 0))-$((PUT_BASE + DATA_SIZE - 1)))"
+    echo "▶ [1/2] SHELF put 2×${DATA_SIZE} (data_idx $((PUT_BASE + 0))-$((PUT_BASE + DATA_SIZE * 2 - 1)))"
     MUJOCO_GL=egl python "$SCRIPT_DIR/collect_shelf.py" \
-        --mode put --data_set_size "$DATA_SIZE" --data_idx "$PUT_BASE" --use_gs --auto
+        --mode put --data_set_size "$((DATA_SIZE * 2))" --data_idx "$PUT_BASE" --use_gs --auto
 
-    echo "▶ [2/2] TABLESIDE put (data_idx $((PUT_BASE + DATA_SIZE))-$((PUT_BASE + DATA_SIZE * 2 - 1)))"
+    echo "▶ [2/2] TABLESIDE put (data_idx $((PUT_BASE + DATA_SIZE * 2))-$((PUT_BASE + DATA_SIZE * 3 - 1)))"
     MUJOCO_GL=egl python "$SCRIPT_DIR/collect_tableside.py" \
-        --mode put --data_set_size "$DATA_SIZE" --data_idx "$((PUT_BASE + DATA_SIZE))" --use_gs --auto
+        --mode put --data_set_size "$DATA_SIZE" --data_idx "$((PUT_BASE + DATA_SIZE * 2))" --use_gs --auto
 
-    echo "✓ [PUT] 采集完成 ($((DATA_SIZE * 2)) episodes)"
+    echo "✓ [PUT] 采集完成 ($((DATA_SIZE * 3)) episodes)"
 }
 
 collect_push() {
     local TOTAL=$((DATA_SIZE * 3))
     echo "============================================"
     echo "  [PUSH] 开始采集 ${TOTAL} 推入数据 (idx ${PUSH_BASE}-$((PUSH_BASE + TOTAL - 1)))"
+    echo "  (分 3 段各 ${DATA_SIZE} 条, 避免长时间连续采集)"
     echo "============================================"
 
-    echo "▶ collect_slot_push (data_idx ${PUSH_BASE}-$((PUSH_BASE + TOTAL - 1)))"
+    echo "▶ [1/3] collect_slot_push (data_idx ${PUSH_BASE}-$((PUSH_BASE + DATA_SIZE - 1)))"
     MUJOCO_GL=egl python "$SCRIPT_DIR/collect_slot_push.py" \
-        --data_set_size "$TOTAL" --data_idx "$PUSH_BASE" --use_gs --auto
+        --data_set_size "$DATA_SIZE" --data_idx "$PUSH_BASE" --use_gs --auto
+
+    echo "▶ [2/3] collect_slot_push (data_idx $((PUSH_BASE + DATA_SIZE))-$((PUSH_BASE + DATA_SIZE * 2 - 1)))"
+    MUJOCO_GL=egl python "$SCRIPT_DIR/collect_slot_push.py" \
+        --data_set_size "$DATA_SIZE" --data_idx "$((PUSH_BASE + DATA_SIZE))" --use_gs --auto
+
+    echo "▶ [3/3] collect_slot_push (data_idx $((PUSH_BASE + DATA_SIZE * 2))-$((PUSH_BASE + TOTAL - 1)))"
+    MUJOCO_GL=egl python "$SCRIPT_DIR/collect_slot_push.py" \
+        --data_set_size "$DATA_SIZE" --data_idx "$((PUSH_BASE + DATA_SIZE * 2))" --use_gs --auto
 
     echo "✓ [PUSH] 采集完成 (${TOTAL} episodes)"
 }

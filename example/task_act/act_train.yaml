@@ -37,12 +37,12 @@ policy:
 
 # ── 训练参数 ─────────────────────────────────────────────────────────────────
 batch_size: 64
-steps: 50000
+steps: 40000
 seed: 1
-num_workers: 12
+num_workers: 16
 
 # ── 日志与保存 ───────────────────────────────────────────────────────────────
-log_freq: 1000
+log_freq: 500
 save_freq: 10000
 save_checkpoint: true
 eval_freq: 0
