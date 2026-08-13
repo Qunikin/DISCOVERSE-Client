@@ -32,28 +32,37 @@ class Perception:
         self.box_world = None
 
     def ingest(self, msg, target_color: str, _base_xy) -> None:
-        """过滤目标颜色的 Detection3D 消息, 存入缓冲区。"""
+        """过滤目标颜色的 Detection3D 消息, 存入缓冲区。
+
+        buf 元素为 [x, y, z, conf]: 置信度随样本记录, 供 lock 按
+        "最高置信度优先"选择目标 (settle 期间多次检测取最可靠的一次)。
+        """
         for d in msg.detections:
             if not d.results:
                 continue
             if str(d.results[0].hypothesis.class_id) != target_color:
                 continue
             p = d.results[0].pose.pose.position
-            self.buf.append(np.array([p.x, p.y, p.z]))
+            conf = float(getattr(d.results[0].hypothesis, "score", 0.0))
+            self.buf.append(np.array([p.x, p.y, p.z, conf]))
 
     def lock(self, grasp_height: float, pick_view: str,
              top_z_offset: float, base_xy: np.ndarray,
              min_samples: int = LOCK_MIN_SAMPLES) -> bool:
-        """从缓冲区用中值滤波锁定目标世界坐标。
+        """从缓冲区锁定目标世界坐标 — 最高置信度样本优先。
 
+        以置信度最高的检测为中心, 取其 0.15 m 邻域样本做中值滤波
+        (抗单帧深度噪声); 同置信度时选 z 最接近抓取高度的样本。
         返回: True 如果成功锁定 (结果写入 self.box_world)。
         """
         if len(self.buf) < min_samples:
             return False
-        pts = np.array(self.buf)
-        best = pts[np.argsort(np.abs(pts[:, 2] - grasp_height))[0]]
-        near = pts[np.linalg.norm(pts - best, axis=1) < 0.15]
-        det = np.median(near, axis=0)
+        pts = np.array(self.buf)                       # N×4: [x, y, z, conf]
+        # 主排序: 置信度降序; 次级: z 距抓取高度升序 (同 conf 时选高度更近)
+        order = np.lexsort((np.abs(pts[:, 2] - grasp_height), -pts[:, 3]))
+        best = pts[order[0]]
+        near = pts[np.linalg.norm(pts[:, :3] - best[:3], axis=1) < 0.15]
+        det = np.median(near[:, :3], axis=0)
 
         if pick_view == "top":
             self.box_world = np.array(
@@ -71,7 +80,7 @@ class Perception:
         """最近一次检测的世界坐标 (None = 无检测)。"""
         if not self.buf:
             return None
-        return np.asarray(self.buf[-1], float)
+        return np.asarray(self.buf[-1][:3], float)
 
     def box_lifted(self, base_z: float, threshold: float,
                    window: int = 3) -> bool:

@@ -79,7 +79,7 @@ class BoxDetectNode(Node):
         self.head = [0.0, 0.0]
 
         self.backend_name = backend
-        self.detector = YoloBackend(DEFAULT_CKPT, conf_thresh=0.65)
+        self.detector = YoloBackend(DEFAULT_CKPT, conf_thresh=0.80)
         self.get_logger().info(f"material_box_detect up; backend={backend}")
 
         self.create_subscription(CameraInfo, "/head_camera/color/camera_info",

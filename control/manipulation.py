@@ -382,11 +382,10 @@ def step_action(robot) -> bool:
             getattr(robot, "nav_pos_tol", 0.06), omega,
             correct_yaw=correct_yaw)
         if robot.nav_done:
-            # rotate: 锁目标 yaw (精调到位后保持); move_forward: 锁当前
-            # 朝向, 但过冲完成时锁目标朝向 (面向目标, 避免刹停在转身中间态)
-            overshot = getattr(robot.nav, "_overshot", False)
+            # rotate: 锁目标 yaw (精调后保持); move_forward: 锁当前朝向
+            # (停止后保持, 朝向由后续 rotate / move_arm 接管)
             robot._lock_yaw = float(robot.nav_target[2]) \
-                if (correct_yaw or overshot) else float(robot.base_yaw)
+                if correct_yaw else float(robot.base_yaw)
             robot.nav_target = None
             _log(f"[nav done] ye="
                  f"{_wrap(robot._lock_yaw - robot.base_yaw):.3f}"

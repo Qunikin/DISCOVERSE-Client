@@ -11,7 +11,7 @@
 # 推理:
 #   python smolvla_infer.py --use_gs -d
 # ============================================================================
-
+unset OMP_NUM_THREADS
 set -euo pipefail
 
 EXTRA_ARGS="$*"             # 透传额外 lerobot CLI 参数 (e.g. --steps 1000 --batch_size 8)

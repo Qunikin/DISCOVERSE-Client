@@ -57,6 +57,11 @@ YAW_BLEND_DIST = 0.5
 #: (旧公式 w=1-dist/0.5 到位瞬间仅 88%, 残余角留给到位分支猛转)
 YAW_CONVERGE_DIST = 0.20
 
+#: 近距偏行修正参考延伸点距离 (m): dist < 此值后, 偏行目标从"目标点"
+#: 线性过渡到"机器人正前方延伸点" (沿当前朝向, 偏行误差恒 0),
+#: 到达时不再猛转, 停止后保持当前朝向 (由后续 rotate/move_arm 接管)
+YAW_EXTEND_DIST = 0.15
+
 #: 预修正限幅放宽阈值 (rad, 80°): |yaw_off| < 此值不截断 (到达即到位);
 #: ≥此值维持 YAW_BLEND_MAX 限幅; ≥90° 不插值 (先对点后转)
 YAW_BLEND_UNLIMITED = 80.0 * math.pi / 180.0
@@ -121,8 +126,8 @@ class NavController:
         self._turning = False
         #: 到位段转换标志 (前进→到位首帧清 omega_f, 只清一次)
         self._in_arrival = False
-        #: 过冲检测状态: 本目标最接近距离 (inf=尚未接近) + 置位标志
-        #: (越过/掠过目标后保持, 每帧直接判完成停车, 防转身循环)
+        #: 过冲检测: 本目标最接近距离 (inf=尚未接近) + 置位标志
+        #: (越过/掠过目标后保持, 每帧判完成停车, 防转身循环)
         self._min_dist = float("inf")
         self._overshot = False
 
@@ -158,7 +163,8 @@ class NavController:
 
         omega 经一阶低通滤波 (α=0.4) 进入阻尼项; 到位判定用原始 omega
         (滤波残留会造成过冲振荡)。correct_yaw=False (move_forward 专用):
-        位置到位即判完成, 朝向由后续 rotate/move_arm 步骤接管。
+        位置到位 + omega 收敛才判完成 (锁停稳后的朝向), 朝向由后续
+        rotate / move_arm 步骤接管。
         """
         if nav_target is None:
             self.set_target(0.0, 0.0)
@@ -173,17 +179,27 @@ class NavController:
         dist = float(np.linalg.norm(d))
         if dist > pos_tol:
             ye_point = _wrap(math.atan2(d[1], d[0]) - base_yaw)
-            # 过冲检测: 越过/掠过目标后置位, 每帧直接判完成停车
+            # 过冲检测: 越过/掠过目标后置位, 判完成停车
             # (目标在身后时 |ye_point|≈π 会触发纯旋转转身循环)
             if not self._overshot:
                 self._check_overshot(dist, ye_point)
             if self._overshot:
+                # 等角速度收敛再判完成: 过冲瞬间可能仍处转弯中, 立即判
+                # 完成会锁"转弯中间态"朝向, 停稳后 idle 纠偏转回 →
+                # 错误旋转。等待期间输出纯角速度阻尼刹停 (不做方向修正)
+                if abs(omega) > OMEGA_TOL:
+                    ang = float(np.clip(-kd * self.omega_f,
+                                        -ARRIVAL_MAX_ANG, ARRIVAL_MAX_ANG))
+                    self.set_target(0.0, ang)
+                    return self.cur_lin, self.cur_ang, False
                 self.set_target(0.0, 0.0)
                 return 0.0, 0.0, True
-            # 迟滞判定基于对点方向: 预修正插值不误触发纯旋转
-            if abs(ye_point) > TURN_ON:
+            # 迟滞判定基于对点方向 (预修正插值不误触发纯旋转);
+            # 近距强制退出纯旋转: 横向偏差可忽略, 由前进分支 ye 衰减
+            # 自然过渡, 过冲检测兜底判完成
+            if abs(ye_point) > TURN_ON and dist >= YAW_EXTEND_DIST:
                 self._turning = True
-            elif abs(ye_point) < TURN_OFF:
+            elif abs(ye_point) < TURN_OFF or dist < YAW_EXTEND_DIST:
                 self._turning = False
             if self._turning:
                 self.set_target(0.0, 2.0 * SPEED * ye_point - kd * self.omega_f)
@@ -210,6 +226,10 @@ class NavController:
                     else:
                         ye = float(np.clip(ye_point + w * yaw_off,
                                            -YAW_BLEND_MAX, YAW_BLEND_MAX))
+                # 近距偏行修正参考延伸点: 偏行目标从"目标点"线性过渡
+                # 到"正前方" (误差恒 0), 到达时线/角速度自然归零
+                if dist < YAW_EXTEND_DIST:
+                    ye *= dist / YAW_EXTEND_DIST
                 # 巡航段满速, 近距按 2*CRUISE*dist 半程线性减速;
                 # 线速只用对点方向余弦 — 插值只影响方向, 不压线速
                 fwd = min(CRUISE_SPEED, 2.0 * CRUISE_SPEED * dist) \
@@ -218,9 +238,14 @@ class NavController:
             return self.cur_lin, self.cur_ang, False
         # ── 到位段 (dist ≤ pos_tol) ──
         if not correct_yaw:
-            # move_forward 专用: 位置到位即停, 不做 yaw 修正。省去货架/
-            # 桌旁到位后的转身, 朝向由后续 rotate / move_arm 步骤接管;
-            # 残余角速度由 step_action 的 ramp 自然衰减。
+            # move_forward 专用: 位置到位 + omega 收敛才判完成 (锁真正
+            # 停稳后的朝向, 避免停稳后 idle 纠偏转回 → 错误旋转);
+            # 等待期间纯角速度阻尼刹停, 不做方向修正
+            if abs(omega) > OMEGA_TOL:
+                ang = float(np.clip(-kd * self.omega_f,
+                                    -ARRIVAL_MAX_ANG, ARRIVAL_MAX_ANG))
+                self.set_target(0.0, ang)
+                return self.cur_lin, self.cur_ang, False
             self.set_target(0.0, 0.0)
             return 0.0, 0.0, True
         # 到位段 (只纠 yaw): 前进→到位转换清转弯角速度残留

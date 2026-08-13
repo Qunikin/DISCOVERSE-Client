@@ -16,7 +16,7 @@
 # 推理:
 #   python infer.py --use_gs -d
 # ============================================================================
-
+unset OMP_NUM_THREADS
 set -euo pipefail
 
 MODE="${1:-pick}"           # pick | put

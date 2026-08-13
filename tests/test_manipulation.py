@@ -653,6 +653,44 @@ class TestNav(unittest.TestCase):
         MaNip.step_action(r)
         self.assertIn(("reset_heading_state",), r.nav.calls)   # 切换时重置
 
+    def test_move_forward_done_locks_current_yaw(self):
+        """move_forward 完成锁当前朝向 (停止后零旋转)。
+
+        过冲完成曾锁开始时面向目标的旧朝向 → 停止后 idle 纠偏转回 =
+        "错误旋转"; 现统一锁当前朝向, 朝向由后续 rotate / move_arm 接管。
+        """
+        r = FakeRobot(base_xy=(0.0, 0.0), base_yaw=0.3)
+        r._targets["box"] = np.array([0.5, 0.0, 0.9])
+        MaNip.move_forward(r, "box", offset=(0.0, 0.0))
+        target_yaw = r.nav_target[2]            # 开始时面向目标 (-0.3 ≠ 0.3)
+        self.assertAlmostEqual(target_yaw, math.atan2(0.0, 0.5))
+        r.nav._overshot = True                  # 模拟过冲完成 (FakeNav 恒到位)
+        MaNip.step_action(r)
+        self.assertTrue(r.nav_done)
+        self.assertIsNone(r.nav_target)
+        self.assertEqual(r._lock_yaw, 0.3)      # 锁当前朝向, 而非目标 yaw
+        # idle: 无漂移 → 零角速度命令 (不再主动转回目标朝向)
+        MaNip.step_action(r)
+        self.assertAlmostEqual(r.tc[1], 0.0)
+        # 小漂移 0.01 rad (≤ _lock_tol 0.03 死区) → 仍零命令
+        r.base_yaw = 0.31
+        MaNip.step_action(r)
+        self.assertAlmostEqual(r.tc[1], 0.0)
+        # 大漂移 0.1 rad (> 死区) → 只纠回锁定朝向 (0.3), 不转去目标朝向
+        r.base_yaw = 0.2
+        MaNip.step_action(r)
+        self.assertGreater(r.tc[1], 0.0)        # 正角速度转回 +x 偏 0.3
+
+    def test_move_forward_normal_done_locks_current_yaw(self):
+        """正常 (非过冲) 完成同样锁当前朝向 (与过冲一致, 无分支)。"""
+        r = FakeRobot(base_xy=(0.0, 0.0), base_yaw=0.3)
+        r._targets["box"] = np.array([0.5, 0.0, 0.9])
+        MaNip.move_forward(r, "box", offset=(0.0, 0.0))
+        MaNip.step_action(r)
+        self.assertIsNone(r.nav_target)
+        self.assertEqual(r._lock_yaw, 0.3)      # 锁当前朝向
+        self.assertEqual(r._lock_tol, 0.03)     # 放宽死区 (到位即达标)
+
 
 class TestMisc(unittest.TestCase):
     def test_body_pos(self):

@@ -56,30 +56,19 @@ task0:
   14: {manip: reverse, dist: 0.8}
   15: {manip: arm_reset}
 
-
 # ── task1: 货架箱 → 桌侧 ──────────────────────────────
 task1:
     # find
   0:  {manip: hoist, target: 'shelf(2)', offset_z: 0.3, head_pitch: 0.00}
   1:  {manip: perceive, target: 'target_body(1)'}
   2:  {manip: hoist, target: 'target_body(1)', offset_z: 0.06, head_pitch: 0.0}
-  3:  {manip: perceive, target: 'target_body(1)'}
+  3:  {manip: perceive, target: 'target_body(1)', settle: 0.2}
   4:  {manip: hoist, target: 'target_body(1)', offset_z: 0.06, head_pitch: 0.0}
   5:  {manip: perceive, target: 'target_body(1)'}
   6:  {manip: move_forward, target: 'shelf(2)', offset: [0.65, 0.0, 0.0]}
     # pick
-  7:  {manip: move_arm, target: 'target_body(1)',
-      raw_off: [ 0.06, 0.210, -0.02], raw_grip: 0.3,
-      raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both}
-  8:  {manip: move_arm, target: 'target_body(1)',
-      raw_off: [-0.05, 0.200, -0.02], raw_grip: 0.9,
-      raw_rot: [pi/2.1, 0, pi/2+pi/2.1], side: both}
-  9:  {manip: move_arm, target: 'target_body(1)',
-      raw_off: [-0.05, 0.128, -0.02], raw_grip: 1.0,
-      raw_rot: [pi/2.1, 0, pi/2+pi/2.1], side: both}
-  10: {manip: move_arm, target: 'target_body(1)',
-      raw_off: [-0.02, 0.128,  0.04], raw_grip: 1.0,
-      raw_rot: [pi/1.8, 0, pi/2+pi/2.1], side: both}
+  7:  {manip: smolvla, ckpt: ckpt/smolvla_arm/checkpoints/last,
+      task: "Pick up the box in front", timeout: 90}
   11: {manip: reverse, dist: 1.2 }
   12: {manip: raise_head_slide}
     # transfer
@@ -87,13 +76,9 @@ task1:
   14: {manip: rotate, target: 'place_world(1)', offset: [0.0, 0.0]}
   15: {manip: hoist, target: 'place_world(1)', offset_z: 0.14, head_pitch: 0.0}
     # put
-  16: {manip: move_arm, target: 'place_world(1)',
-      raw_off: [-0.03, 0.210, 0.03], raw_grip: 0.6,
-      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}
-  17: {manip: move_arm, target: 'place_world(1)',
-      raw_off: [ 0.10, 0.200, 0.06], raw_grip: 0.6,
-      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}         
-  18: {manip: arm_reset}
+  16: {manip: smolvla, ckpt: ckpt/smolvla_arm/checkpoints/last,
+      task: "Put down the box in hand", timeout: 90}
+  19: {manip: arm_reset}
 
 # ── task2: 白障顶箱 → 白障左 ───────────────────
 task2:
@@ -103,18 +88,8 @@ task2:
   2:  {manip: hoist, target: 'table()', offset_z: 0.18, head_pitch: -0.3}
   3:  {manip: perceive, target: 'target_body(2)'}
     # pick
-  4:  {manip: move_arm, target: 'target_body(2)',
-      raw_off: [ 0.10, 0.155, -0.08], raw_grip: 0.3,
-      raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both}
-  5:  {manip: move_arm, target: 'target_body(2)',
-      raw_off: [-0.06, 0.155, -0.08], raw_grip: 0.9,
-      raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both}
-  6:  {manip: move_arm, target: 'target_body(2)',
-      raw_off: [-0.06, 0.095, -0.08], raw_grip: 1.0,
-      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}
-  7:  {manip: move_arm, target: 'target_body(2)',
-      raw_off: [ 0.02, 0.094, -0.06], raw_grip: 1.0,
-      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}
+  4:  {manip: smolvla, ckpt: ckpt/smolvla_arm/checkpoints/last,
+      task: "Pick up the vertical box in front", timeout: 90}
   8:  {manip: hoist, target: 'table()', offset_z: 0.32, head_pitch: 0.0}
     # transfer
   9:  {manip: move_forward, target: 'place_world(2)', offset: [1.25, 0.05]}
@@ -122,19 +97,9 @@ task2:
   11: {manip: hoist, target: 'place_world(2)', offset_z: 0.12, head_pitch: 0.0}
   12: {manip: move_forward, target: 'place_world(2)', offset: [0.9, 0.05]}
     # put
-  13: {manip: move_arm, target: 'place_world(2)',
-      raw_off: [0.18, 0.095, 0.04], raw_grip: 1.0,
-      raw_rot: [pi/2.2, 0, pi/2+pi/2.0], side: both}
-  14: {manip: move_arm, target: 'place_world(2)',
-      raw_off: [0.18, 0.125, 0.04], raw_grip: 1.0,
-      raw_rot: [pi/2.2, 0, pi/2+pi/2.0], side: both}
-  15: {manip: move_arm, target: 'place_world(2)',
-      raw_off: [0.32, 0.080, 0.04], raw_grip: 1.0,
-      raw_rot: [pi/2.0, 0, pi/2+pi/2.0],  side: both}
-  16: {manip: move_arm, target: 'place_world(2)',
-      raw_off: [0.18, 0.070, 0.04], raw_grip: 1.0,
-      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}
-  17: {manip: arm_reset}
+  13: {manip: smolvla, ckpt: ckpt/smolvla_arm/checkpoints/last,
+      task: "Push the vertical box into the shelf", timeout: 90}
+  16: {manip: arm_reset}
 # # ── task3: 返回结束区 ───────────────────────────────
 task3:
   0: {manip: rotate, target: endzone(), offset: [0.0, 0.0]}

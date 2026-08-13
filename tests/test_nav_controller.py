@@ -19,6 +19,7 @@ from control.nav_controller import (
     YAW_BLEND_MAX,
     YAW_BLEND_UNLIMITED,
     YAW_CONVERGE_DIST,
+    YAW_EXTEND_DIST,
     NavController,
     REVERSE_LIN,
     _derive_cruise_speed,
@@ -378,8 +379,10 @@ class TestYawPreBlend(unittest.TestCase):
         # 对点方向 0, 最终 yaw 1.4 rad (~80.2° ≥ 80° 限幅阈值), dist=0.1m
         # → w=clip(0.4/0.3)=1.0; ye=clip(1.4, ±π/3)=π/3 (触发限幅)
         nav.drive_to((0.1, 0.0, 1.4), np.array([0.0, 0.0]), 0.0)
-        # 插值被限幅: ye = clip(1.0*1.4, ±π/3) = π/3
-        self.assertAlmostEqual(nav.des_ang, 2.0 * SPEED * YAW_BLEND_MAX)
+        # 插值被限幅: ye = clip(1.0*1.4, ±π/3) = π/3;
+        # dist=0.1 < YAW_EXTEND_DIST → 再乘延伸点衰减
+        self.assertAlmostEqual(
+            nav.des_ang, 2.0 * SPEED * YAW_BLEND_MAX * (0.1 / YAW_EXTEND_DIST))
         # 线速用对点方向 (ye_point=0): cos=1, 满速近距斜率 — 不原地扭
         self.assertAlmostEqual(nav.des_lin, 2.0 * CRUISE_SPEED * 0.1)
 
@@ -409,22 +412,123 @@ class TestYawPreBlend(unittest.TestCase):
 
         旧公式 w=1-dist/0.5: 到位判定 (pos_tol=0.06) 时 w≈0.88 有残余
         → 到位分支猛转 ("末尾扭动"); 新公式 dist≤0.20 即 w=1 无残余。
+        近距 (dist<YAW_EXTEND_DIST) 再叠加延伸点衰减: 参考点渐变为
+        机器人正前方, 到达时不再猛转。
         """
         nav = make_nav(max_ang=10.0)
-        # dist=0.10 < YAW_CONVERGE_DIST → w=1: ye 完全转到最终 yaw
+        # dist=0.10 < YAW_CONVERGE_DIST → w=1: ye 完全转到最终 yaw;
+        # 再乘延伸点衰减 0.10/YAW_EXTEND_DIST
         nav.drive_to((0.10, 0.0, 0.5), np.array([0.0, 0.0]), 0.0)
-        self.assertAlmostEqual(nav.des_ang, 2.0 * SPEED * 0.5)
+        self.assertAlmostEqual(
+            nav.des_ang, 2.0 * SPEED * 0.5 * (0.10 / YAW_EXTEND_DIST))
 
     def test_wide_blend_not_clipped_below_80(self) -> None:
         """60°~80° 大角差完全转到位 (限幅放宽, 到达无残余猛转)。
 
         如 task2 step10 对点-最终差 ~62°: 旧限幅 60° 截断残余 → 到位后
         猛转再纠回; 放宽后插值全程生效, 到达时朝向已到位。
+        dist=0.1 < YAW_EXTEND_DIST → 再乘延伸点衰减 (到达瞬间无转向)。
         """
         nav = make_nav(max_ang=10.0)
         # yaw_off=1.2 rad (68.8°) < YAW_BLEND_UNLIMITED: 不被截断
         nav.drive_to((0.1, 0.0, 1.2), np.array([0.0, 0.0]), 0.0)
-        self.assertAlmostEqual(nav.des_ang, 2.0 * SPEED * 1.2)
+        self.assertAlmostEqual(
+            nav.des_ang, 2.0 * SPEED * 1.2 * (0.1 / YAW_EXTEND_DIST))
+
+
+class TestNearExtendPoint(unittest.TestCase):
+    """近距偏行修正参考延伸点 (2026-08-13)。
+
+    dist < YAW_EXTEND_DIST (0.15 m) 时, 偏行目标从"目标点"线性过渡到
+    "机器人正前方延伸点" (沿当前朝向, 偏行误差恒 0) — 距离误差可忽略,
+    到达时线/角速度自然归零, 不再靠转向修正横向偏差。
+    """
+
+    def test_far_no_fade(self) -> None:
+        """dist ≥ YAW_EXTEND_DIST: 不衰减 (原偏行修正不变)。"""
+        nav = make_nav(max_ang=10.0)
+        # 目标 (0.20, 0.02): dist=0.201 > 0.15, 最终 yaw = 对点方向
+        ye_point = math.atan2(0.02, 0.20)
+        nav.drive_to((0.20, 0.02, ye_point), np.array([0.0, 0.0]), 0.0)
+        self.assertAlmostEqual(nav.des_ang, 2.0 * SPEED * ye_point)
+
+    def test_near_fades_linear(self) -> None:
+        """dist < YAW_EXTEND_DIST: ye 乘 dist/0.15 线性衰减到 0。"""
+        nav = make_nav(max_ang=10.0)
+        # 目标 (0.10, 0.03): dist=hypot(0.10,0.03)=0.1044, ye_point=atan2(0.03,0.10);
+        # 最终 yaw = 对点方向 (yaw_off=0, 无预修正干扰)
+        ye_point = math.atan2(0.03, 0.10)
+        nav.drive_to((0.10, 0.03, ye_point), np.array([0.0, 0.0]), 0.0)
+        dist = math.hypot(0.10, 0.03)
+        self.assertAlmostEqual(
+            nav.des_ang, 2.0 * SPEED * ye_point * (dist / YAW_EXTEND_DIST))
+
+    def test_approaching_zero_no_correction(self) -> None:
+        """dist→pos_tol 上沿: 衰减后命令接近 0 (到达即停不转)。"""
+        nav = make_nav(max_ang=10.0)
+        # 目标 (0.07, 0.02): dist=hypot(0.07,0.02)=0.0728 > pos_tol 0.06 (仍前进分支)
+        ye_point = math.atan2(0.02, 0.07)
+        nav.drive_to((0.07, 0.02, ye_point), np.array([0.0, 0.0]), 0.0)
+        dist = math.hypot(0.07, 0.02)
+        self.assertAlmostEqual(
+            nav.des_ang, 2.0 * SPEED * ye_point * (dist / YAW_EXTEND_DIST))
+        # 衰减后命令小于不衰减值, 且方向一致 (不反向)
+        self.assertLess(nav.des_ang, 2.0 * SPEED * ye_point)
+        self.assertGreater(nav.des_ang, 0.0)
+
+    def test_line_speed_untouched(self) -> None:
+        """线速只用对点方向 cos(ye_point), 不受延伸点衰减影响。"""
+        nav = make_nav(max_lin=10.0, max_lin_acc=10.0, max_ang=10.0)
+        ye_point = math.atan2(0.02, 0.10)
+        nav.drive_to((0.10, 0.02, ye_point), np.array([0.0, 0.0]), 0.0)
+        dist = math.hypot(0.10, 0.02)
+        self.assertAlmostEqual(
+            nav.des_lin, 2.0 * CRUISE_SPEED * dist * math.cos(ye_point))
+
+    def test_overshoot_detect_uses_raw_ye_point(self) -> None:
+        """过冲检测/迟滞判定仍用原始 ye_point (衰减不干扰判完成)。"""
+        nav = make_nav()
+        # 接近到 0.10m (目标在前方, 正常前进不完成)
+        nav.drive_to((0.0, 0.0, 0.0), np.array([0.0, -0.10]), YAW_NORTH)
+        self.assertFalse(nav._overshot)
+        # 越过目标: 目标在身后 → 判据 2 判完成 (与衰减无关)
+        _, _, arrived = nav.drive_to(
+            (0.0, 0.0, 0.0), np.array([0.0, 0.11]), YAW_NORTH)
+        self.assertTrue(arrived)
+
+    def test_near_no_pure_turn(self) -> None:
+        """近距 (dist < YAW_EXTEND_DIST) 不进入纯旋转。
+
+        曾近距横向偏差使 |ye_point|>TURN_ON 时触发纯旋转 → 线速归零 +
+        原地猛转 ("前进已停止时的错误旋转"); 现由前进分支 ye 衰减自然
+        过渡, 过冲检测兜底判完成。
+        """
+        nav = make_nav(max_ang=10.0)
+        # 目标 (0.12, 0.05): dist=0.13 < 0.15, ye_point=atan2(0.05,0.12)
+        # ≈0.395 > TURN_ON (17°) — 旧逻辑会进纯旋转
+        nav.drive_to((0.12, 0.05, math.atan2(0.05, 0.12)),
+                     np.array([0.0, 0.0]), 0.0)
+        self.assertFalse(nav._turning)          # 不进纯旋转
+        self.assertGreater(nav.des_lin, 0.0)    # 继续前进 (不原地转)
+
+    def test_near_exits_turning(self) -> None:
+        """近距强制退出已置位的纯旋转状态 (防原地转身)。"""
+        nav = make_nav(max_ang=10.0)
+        # 远处大 ye 进纯旋转
+        nav.drive_to((0.0, 1.0, YAW_NORTH), np.array([0.0, 0.0]), 0.0)
+        self.assertTrue(nav._turning)
+        # 近距 (模拟转到目标侧面): dist < 0.15 → 退出纯旋转, 走前进分支
+        nav.drive_to((0.10, 0.04, math.atan2(0.04, 0.10)),
+                     np.array([0.0, 0.0]), 0.0)
+        self.assertFalse(nav._turning)
+        self.assertGreater(nav.des_lin, 0.0)
+
+    def test_far_large_yaw_still_turns(self) -> None:
+        """远处 (dist ≥ YAW_EXTEND_DIST) 大偏航仍进纯旋转 (不受影响)。"""
+        nav = make_nav()
+        nav.drive_to((0.0, 1.0, YAW_NORTH), np.array([0.0, 0.0]), 0.0)
+        self.assertTrue(nav._turning)
+        self.assertEqual(nav.des_lin, 0.0)      # 纯旋转: 线速 0
 
 
 class TestArrivalSettle(unittest.TestCase):
@@ -482,20 +586,33 @@ class TestArrivalSettle(unittest.TestCase):
 
 
 class TestArrivalNoYawCorrect(unittest.TestCase):
-    """move_forward 到位段跳过 yaw 修正 (2026-08-08)。
+    """move_forward 到位段跳过 yaw 修正 (correct_yaw=False)。
 
-    move_forward 传 correct_yaw=False: 位置到位即判完成, 不转回目标
-    yaw; 到位段残留角速度不阻塞判定。rotate 仍用默认 True (精调)。
+    move_forward: 位置到位 + omega 收敛即判完成, 不转回目标 yaw
+    (锁停稳后的朝向, 由后续 rotate / move_arm 接管); rotate 仍用
+    默认 True (精调)。
     """
 
     def test_arrives_immediately_at_pos(self) -> None:
-        """位置到位即完成 — 即使 yaw 偏差远超 yaw_tol / omega 未收敛。"""
+        """位置到位 + omega 收敛才完成。
+
+        曾位置到位即判完成 — 完成瞬间 omega 残留时锁"滑行中间态"朝向,
+        停稳后 idle 纠偏转回 = "停止后错误旋转"; 现等 omega ≤ OMEGA_TOL
+        收敛再完成, 锁真正停稳后的朝向。
+        """
         nav = make_nav()
+        # omega=0.5 > OMEGA_TOL: 未完成, 输出纯角速度阻尼刹车 (无方向修正)
         _, _, arrived = nav.drive_to(
             (0.0, 0.0, YAW_NORTH), np.array([0.0, 0.0]), 0.0,
             omega=0.5, correct_yaw=False)
+        self.assertFalse(arrived)
+        self.assertEqual(nav.des_lin, 0.0)          # 无前进
+        self.assertLess(nav.des_ang, 0.0)           # 反向阻尼刹车
+        # omega 收敛 (≤ OMEGA_TOL): 完成, 命令归零
+        _, _, arrived = nav.drive_to(
+            (0.0, 0.0, YAW_NORTH), np.array([0.0, 0.0]), 0.0,
+            omega=0.10, correct_yaw=False)
         self.assertTrue(arrived)
-        # 命令归零 (无到位段 yaw 纠偏输出)
         self.assertEqual(nav.des_lin, 0.0)
         self.assertEqual(nav.des_ang, 0.0)
 
@@ -620,6 +737,26 @@ class TestOvershootDetect(unittest.TestCase):
         # 转身到一半: 继续完成 (不重新走回)
         _, _, arrived = nav.drive_to(
             (0.0, 0.0, 0.0), np.array([0.0, 0.30]), -1.2)
+        self.assertTrue(arrived)
+
+    def test_overshot_waits_omega_convergence(self) -> None:
+        """过冲判完成前等 omega 收敛。
+
+        曾过冲置位立即判完成 → 锁"转弯中间态"朝向 (过冲瞬间可能正在
+        转身/侧掠修正中) → 停稳后 idle 纠偏转回 = 错误旋转; 现 omega
+        > OMEGA_TOL 时输出纯阻尼刹车不判完成, 收敛后才完成。
+        """
+        nav = make_nav()
+        nav.drive_to((0.0, 0.0, 0.0), np.array([0.0, -0.10]), YAW_NORTH)
+        # 过冲 + omega=0.5 (还在转): 未完成, 输出阻尼刹车
+        _, _, arrived = nav.drive_to(
+            (0.0, 0.0, 0.0), np.array([0.0, 0.11]), YAW_NORTH, omega=0.5)
+        self.assertFalse(arrived)
+        self.assertEqual(nav.des_lin, 0.0)
+        self.assertLess(nav.des_ang, 0.0)
+        # omega 收敛 (≤ OMEGA_TOL): 判完成
+        _, _, arrived = nav.drive_to(
+            (0.0, 0.0, 0.0), np.array([0.0, 0.11]), YAW_NORTH, omega=0.10)
         self.assertTrue(arrived)
 
     def test_initially_behind_still_turns(self) -> None:
