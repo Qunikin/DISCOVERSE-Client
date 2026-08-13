@@ -1,6 +1,12 @@
 *__pycache__
 .git_bak
 *.egg-info
+
+# Backup files / directories (不上传 bak 文件/目录)
+**/bak/
+*.bak
+*_bak
+*_bak/
 *MUJOCO_LOG.TXT
 *build
 *.pyc

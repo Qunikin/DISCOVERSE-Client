@@ -21,7 +21,7 @@ from pathlib import Path
 # Mapping of feature modules to required submodules
 MODULE_SUBMODULES = {
     'randomain': ['submodules/ComfyUI'],
-    'act': ['policies/act'],
+    # 'act': ['policies/act'],
     'lidar': ['submodules/MuJoCo-LiDAR'],
     'rdt': ['submodules/lerobot'],
     'diffusion-policy': ['submodules/lerobot'],
@@ -32,7 +32,7 @@ MODULE_SUBMODULES = {
 # All available submodules
 ALL_SUBMODULES = [
     'submodules/ComfyUI', 
-    'policies/act',
+    # 'policies/act',
     'submodules/MuJoCo-LiDAR',
     'submodules/lerobot',
     'submodules/urdf2mjcf',

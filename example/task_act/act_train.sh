@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # ============================================================================
-# train_package.sh — 使用 LeRobot 原生训练 ACT 策略
+# act_train.sh — 使用 LeRobot 原生训练 ACT 策略
 #
 # 采集:
 #   sudo apt-get install -y libegl1-mesa-dev libgles2-mesa-dev
-#   bash collect_package.sh all 
+#   bash collect_hand.sh all 
 #
 # 训练:
-#   bash train_package.sh pick                          # 抱取
-#   bash train_package.sh put                           # 放下
-#   bash train_package.sh push                          # 推入
-#   bash train_package.sh pick && bash train_package.sh put && bash train_package.sh push
-#   bash train_package.sh pick --steps 1000 --batch_size 2  # 快速测试
+#   bash act_train.sh pick                          # 抱取
+#   bash act_train.sh put                           # 放下
+#   bash act_train.sh push                          # 推入
+#   bash act_train.sh pick && bash act_train.sh put && bash act_train.sh push
+#   bash act_train.sh pick --steps 1000 --batch_size 2  # 快速测试
 #
 # 推理:
-#   python infer.py --use_gs -d
+#   python act_infer.py --use_gs -d
 # ============================================================================
 unset OMP_NUM_THREADS
 set -euo pipefail

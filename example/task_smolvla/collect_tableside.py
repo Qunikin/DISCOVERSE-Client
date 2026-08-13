@@ -264,12 +264,12 @@ def run_task(args=None):
     if args is None:
         parser = argparse.ArgumentParser()
         parser.add_argument("--data_idx", type=int, default=0)
-        parser.add_argument("--data_set_size", type=int, default=1)
+        parser.add_argument("--data_set_size", type=int, default=100)
         parser.add_argument('--mode', choices=['pick', 'put'], default='pick',
                             help='采集模式')
         parser.add_argument("--auto", action="store_true")
-        parser.add_argument('--use_gs', action='store_true')
-        parser.add_argument('--debug', '-d', action='store_true', default=0)
+        parser.add_argument('--use_gs', action='store_true', default=1)
+        parser.add_argument('--debug', '-d', action='store_true', default=1)
         args = parser.parse_args()
 
     if args.mode == "pick":

@@ -37,10 +37,10 @@
 # ── task0: 桌面箱 → 货架 ──────────────────────────────
 task0:
     # find 
-  0:  {manip: perceive, target: 'target_body(0)'}
-  1:  {manip: move_forward, target: 'target_body(0)', offset: [0.00, -0.8]}
+  0:  {manip: perceive, target: 'target_body(0)', settle: 0.2}
+  1:  {manip: move_forward, target: 'target_body(0)', offset: [0.00, -0.765]}
   2:  {manip: rotate, target: 'target_body(0)', offset: [0.0, 0.0]}
-  3:  {manip: hoist, target: 'table()', offset_z: 0.06, head_pitch: -0.3}
+  3:  {manip: hoist, target: 'table()', offset_z: 0.07, head_pitch: -0.3}
     # pick
   4:  {manip: act, ckpt: ckpt/act_pick/checkpoints/last, timeout: 90}
 
@@ -48,7 +48,7 @@ task0:
     # transfer
   9:  {manip: move_forward, target: 'place_world(0)', offset: [1.25, 0.0]}
   10: {manip: hoist, target: 'place_world(0)', offset_z: 0.10, head_pitch: 0.0}
-  11: {manip: move_forward, target: 'place_world(0)', offset: [0.75, 0.0]}
+  11: {manip: move_forward, target: 'place_world(0)', offset: [0.888, 0.0]}
   12: {manip: rotate, target: 'place_world(0)', offset: [0.0, 0.0]}
     # put
   13: {manip: act, ckpt: ckpt/act_put/checkpoints/last, timeout: 90}
@@ -64,27 +64,29 @@ task1:
   2:  {manip: hoist, target: 'target_body(1)', offset_z: 0.06, head_pitch: 0.0}
   3:  {manip: perceive, target: 'target_body(1)', settle: 0.2}
   4:  {manip: hoist, target: 'target_body(1)', offset_z: 0.06, head_pitch: 0.0}
-  5:  {manip: perceive, target: 'target_body(1)'}
-  6:  {manip: move_forward, target: 'shelf(2)', offset: [0.65, 0.0, 0.0]}
+  # 5:  {manip: perceive, target: 'target_body(1)'}
+  6:  {manip: move_forward, target: 'shelf(2)', offset: [0.850, 0.0, 0.0]}
     # pick
   7:  {manip: act, ckpt: ckpt/act_pick/checkpoints/last, timeout: 90}
+
   11: {manip: reverse, dist: 1.2 }
   12: {manip: raise_head_slide}
     # transfer
-  13: {manip: move_forward, target: 'place_world(1)', offset: [0.0, -0.7]}
+  13: {manip: move_forward, target: 'place_world(1)', offset: [0.0, -0.765]}
   14: {manip: rotate, target: 'place_world(1)', offset: [0.0, 0.0]}
   15: {manip: hoist, target: 'place_world(1)', offset_z: 0.14, head_pitch: 0.0}
     # put
   16: {manip: act, ckpt: ckpt/act_put/checkpoints/last, timeout: 90}
+
   19: {manip: arm_reset}
 
 # ── task2: 白障顶箱 → 白障左 ───────────────────
 task2:
     # find
-  0:  {manip: move_forward, target: 'table()', offset: [0.0,-0.7]}
+  0:  {manip: move_forward, target: 'table()', offset: [0.0,-0.770]}
   1:  {manip: rotate, target: 'table()', offset: [0.0, 0.0]}
-  2:  {manip: hoist, target: 'table()', offset_z: 0.18, head_pitch: -0.3}
-  3:  {manip: perceive, target: 'target_body(2)'}
+  2:  {manip: hoist, target: 'table()', offset_z: 0.22, head_pitch: -0.3}
+  3:  {manip: perceive, target: 'target_body(2)', settle: 0.2}
     # pick
   4:  {manip: act, ckpt: ckpt/act_pick/checkpoints/last, timeout: 90}
   8:  {manip: hoist, target: 'table()', offset_z: 0.32, head_pitch: 0.0}
@@ -92,7 +94,7 @@ task2:
   9:  {manip: move_forward, target: 'place_world(2)', offset: [1.25, 0.05]}
   10: {manip: rotate, target: 'place_world(2)', offset: [0.0, 0.0]}
   11: {manip: hoist, target: 'place_world(2)', offset_z: 0.12, head_pitch: 0.0}
-  12: {manip: move_forward, target: 'place_world(2)', offset: [0.9, 0.05]}
+  12: {manip: move_forward, target: 'place_world(2)', offset: [0.915, 0.05]}
     # put
   13: {manip: act, ckpt: ckpt/act_push/checkpoints/last, timeout: 90}
   16: {manip: arm_reset}

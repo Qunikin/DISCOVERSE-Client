@@ -9,7 +9,7 @@ from enum import IntEnum
 
 TASK_TIMEOUT = 30.0                 #: 单状态超时 (秒), 防止状态卡死
 SPEED = 2.5                         #: 全局动作速度系数
-SEQUENCE = "state_sequence.yaml"    #: 任务步骤序列文件
+SEQUENCE = "state_sequence_smolvla.yaml"    #: 任务步骤序列文件
 
 
 class TCIndex(IntEnum):

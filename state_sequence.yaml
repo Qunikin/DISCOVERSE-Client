@@ -37,7 +37,7 @@
 # ── task0: 桌面箱 → 货架 ──────────────────────────────
 task0:
     # find 
-  0:  {manip: perceive, target: 'target_body(0)'}
+  0:  {manip: perceive, target: 'target_body(0)', settle: 0.2}
   1:  {manip: move_forward, target: 'target_body(0)', offset: [0.00, -0.7]}
   2:  {manip: rotate, target: 'target_body(0)', offset: [0.0, 0.0]}
   3:  {manip: hoist, target: 'table()', offset_z: 0.1, head_pitch: 0.0}
