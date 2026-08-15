@@ -1,0 +1,44 @@
+# Dockerfile.final — material_sorting:client-final (最终交付镜像)
+#
+# 基于 offline-client_v4 (ROS2 Humble + py3.10 + torch 2.8.0+cu128 + lerobot venv
+# + agent 依赖 langchain/pynput + webui 依赖 fastapi/uvicorn), 已通过构建验证。
+#
+# 与 v4 的差异 (最终交付 = 全量内置, 运行零挂载):
+#   - 代码全量 COPY 进镜像 (含 ckpt 权重/models 资产/配置 yaml), 运行时
+#     不再挂载宿主机 client/ 目录
+#   - 启动命令固化进镜像 CMD (source ROS + cd baseline + python3 client.py),
+#     运行时无需再传 bash -c
+#   - 运行环境 (PYTHONPATH / DISCOVERSE_ASSETS_DIR / PYTHONDONTWRITEBYTECODE)
+#     固化进 ENV
+#   - agent.yaml 含 LLM API Key, 随镜像分发, 注意保密
+#
+# 构建 (上下文 = client/baseline, 需 ckpt/ 已放回目录下):
+#   cd client/baseline && docker build -f docker/Dockerfile.final \
+#       -t material_sorting:client-final .
+# 运行: docker_client_final.sh (仅挂载 logs 可写, 其余全部内置)
+
+FROM material_sorting:offline-client_v4
+
+# ── 代码与资产全量内置 ─────────────────────────────────────────────────
+# 排除项见 .dockerignore (submodules/tests/example/recording 等非运行依赖)
+WORKDIR /workspace/baseline
+COPY . /workspace/baseline/
+
+# ── 运行环境 (原 docker_client.sh 内 export/-e 的固定参数, 全部固化) ──
+# 主进程用系统 python (状态机/YOLO/ROS/agent); SmolVLA 推理子进程由 runner
+# 显式用 /opt/lerobot-venv/bin/python 拉起。
+# ROS_DOMAIN_ID/RMW: 与 server 端 DDS 域对齐; DISC_DEBUG: 调试日志开关;
+# MANIP_LOG_ROOT: 日志输出根 (宿主机挂载点); TORCH_HOME: torch 缓存。
+# 运行时可用 docker run -e 覆盖 (优先级高于镜像 ENV)。
+ENV PYTHONPATH=/workspace/baseline:/workspace/baseline/yolo:/workspace/baseline/discoverse \
+    DISCOVERSE_ASSETS_DIR=/workspace/baseline/models \
+    PYTHONDONTWRITEBYTECODE=1 \
+    ROS_DOMAIN_ID=99 \
+    RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
+    TZ=Asia/Shanghai \
+    DISC_DEBUG=1 \
+    MANIP_LOG_ROOT=/workspace/logs \
+    TORCH_HOME=/workspace/baseline/ckpt/torch_home
+
+# ── 启动命令: ROS 环境 + 进入 baseline 运行 client.py ──────────────────
+CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && cd /workspace/baseline && python3 client.py"]

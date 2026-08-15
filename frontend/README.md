@@ -6,17 +6,18 @@ FastAPI + WebSocket, 零独立进程 (uvicorn daemon 线程), 无 cv_bridge 依�
 ## 快速开始
 
 ```bash
-# 1. 代码开关 (core/constants.py)
-USE_WEBUI = True
+# 1. 配置开关 (core/core.yaml)
+use_agent: true
+use_webui: true
 
-# 2. 启动 (docker_client.sh 已透传 WEBUI_PORT, 默认 7860)
-./client/docker_client.sh
+# 2. 启动 (docker_client_final.sh)
+./client/docker_client_final.sh
 
 # 3. 浏览器访问
-http://<宿主机IP>:7860
+http://<宿主机IP>:7860   # 端口由 core/core.yaml 的 webui_port 控制
 ```
 
-v4 镜像 (`material_sorting:offline-client_v4`) 已内置 fastapi/uvicorn 依赖;
+client-final 镜像 (`material_sorting:client-final`) 已内置 fastapi/uvicorn 依赖;
 本地开发装 `make webui-deps`。
 
 ## 功能
@@ -25,7 +26,7 @@ v4 镜像 (`material_sorting:offline-client_v4`) 已内置 fastapi/uvicorn 依�
 |---|---|
 | 三路相机 | Head 大窗 (4:3) + 左/右腕画中画 (3:4, 旋转 90° 对齐物理朝向) |
 | 日志 | info/manip/policy/stdout 四路文件 tail, 限速防刷爆 |
-| Agent 指令 | 中文指令输入 (USE_AGENT=1 时可用), 执行中可中断 |
+| Agent 指令 | 中文指令输入 (`use_agent: true` 时可用), 执行中可中断 |
 | 状态圆点 | Agent 输入框右上角: 红=不可用, 绿=空闲, 蓝=运行中 |
 | 项目说明 | 顶栏按钮查看 README.md (内置 markdown 渲染) |
 
@@ -100,9 +101,9 @@ frontend/
 
 ## Agent 集成
 
-- `USE_AGENT=1` 时 robot 注入 AgentController 到 hub → 输入框可用,
+- `core/core.yaml` 的 `use_agent: true` 时 robot 注入 AgentController 到 hub → 输入框可用,
   状态圆点绿 (空闲) / 蓝 (运行中)。
-- `USE_AGENT=0` 时输入框禁用, 占位符 "agent 不可用", 圆点红。
+- `use_agent: false` 时输入框禁用, 占位符 "agent 不可用", 圆点红。
 - AgentController 的 `on_state_change` 回调由 hub 注册 → 状态变化实时
   广播 state 事件 (中断按钮随状态启用/禁用)。
 - 中断按钮 = `request_interrupt()` → 主循环 `_agent_tick` 消费 →
@@ -120,7 +121,7 @@ frontend/
 
 ```bash
 make test          # 本地 (含 tests/test_webui_server.py 23 例)
-make test-docker   # v4 镜像内
+make test-docker   # client-final 镜像内
 ```
 
 覆盖: agent 桥接 / 状态回调广播 / 图像回调零拷贝 / 腕部旋转 /
@@ -130,7 +131,7 @@ make test-docker   # v4 镜像内
 
 - **画面黑屏**: 确认浏览器 `ws.binaryType = "arraybuffer"` (app.js 已设);
   帧首字节必须转 `Uint8Array` 取 (ArrayBuffer 无数字索引)。
-- **抱取不稳定**: 确认镜像为 v4 且 hub.py 回调只存视图 (旧版回调 rot90
+- **抱取不稳定**: 确认镜像为 client-final 且 hub.py 回调只存视图 (旧版回调 rot90
   挤占主循环)。
-- **端口占用**: `WEBUI_PORT=8000 ./client/docker_client.sh` 换端口。
-- **agent 不可用**: `core/constants.py` 的 `USE_AGENT = True`。
+- **端口占用**: 改 `core/core.yaml` 的 `webui_port` 后重启。
+- **agent 不可用**: `core/core.yaml` 设 `use_agent: true`。

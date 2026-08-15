@@ -103,8 +103,8 @@ class WebUiHub:
 
     def __init__(self, robot, agent_controller=None) -> None:
         """robot: MaterialSortingClient 节点 (复用其订阅);
-        agent_controller: AgentController (USE_AGENT=1 时由 robot 注入)。
-        是否启用 agent 只看 controller 是否注入 (USE_AGENT 判断在 robot 层)。"""
+        agent_controller: AgentController (use_agent: true 时由 robot 注入)。
+        是否启用 agent 只看 controller 是否注入 (use_agent 判断在 robot 层)。"""
         self.robot = robot
         self.agent_controller = agent_controller
         self.agent_enabled = agent_controller is not None
@@ -282,7 +282,7 @@ class WebUiHub:
     def agent_submit(self, line: str) -> dict:
         """WebUI 提交指令 → AgentController.submit。返回 {ok, message}。"""
         if not self.agent_enabled or self.agent_controller is None:
-            return {"ok": False, "message": "Agent 功能未启用 (USE_AGENT=0)"}
+            return {"ok": False, "message": "Agent 功能未启用 (core.yaml use_agent: false)"}
         ok = self.agent_controller.submit(line)
         if ok:
             return {"ok": True, "message": "指令已提交"}
@@ -294,7 +294,7 @@ class WebUiHub:
     def agent_interrupt(self) -> dict:
         """WebUI 中断请求 → AgentController.request_interrupt。"""
         if not self.agent_enabled or self.agent_controller is None:
-            return {"ok": False, "message": "Agent 功能未启用 (USE_AGENT=0)"}
+            return {"ok": False, "message": "Agent 功能未启用 (core.yaml use_agent: false)"}
         ok = self.agent_controller.request_interrupt()
         return {"ok": True, "message": "中断请求已发送"} if ok else \
             {"ok": False, "message": "当前无执行中的任务"}

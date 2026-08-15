@@ -1,4 +1,4 @@
-"""agent — 语言指令控制模块 (USE_AGENT=1)。
+"""agent — 语言指令控制模块 (core/core.yaml 的 use_agent: true 启用)。
 
 依赖单向: config ← renderer ← llm ← planner ← controller ← robot。
 

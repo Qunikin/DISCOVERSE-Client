@@ -4,11 +4,12 @@
 > 操控 API 对齐 DISCOVERSE 仿真框架的 `manipulation_utils.py` (pick_to_shelf 风格)。
 > 旧状态机 (State 枚举 / 转移表 / task_planner) 与 `task_params.yaml` 已删除。
 >
-> 可选 **agent 模式** (`USE_AGENT=1`): 客户端本地终端/WebUI 输入中文指令 → LLM 规划 →
+> 可选 **agent 模式** (`use_agent: true`): 客户端本地终端/WebUI 输入中文指令 → LLM 规划 →
 > 模板渲染 → 状态机执行 (详见 [agent/README.md](./agent/README.md))。
 >
-> 可选 **WebUI 控制台** (`USE_WEBUI=1`): 内嵌 FastAPI 网页, 三路相机实时画面 +
+> 可选 **WebUI 控制台** (`use_webui: true`): 内嵌 FastAPI 网页, 三路相机实时画面 +
 > 日志滚动 + Agent 指令输入 (详见 [frontend/README.md](./frontend/README.md))。
+> 以上开关统一在 `core/core.yaml` 配置 (不再用环境变量/代码常量)。
 
 ## 0. 安装
 
@@ -36,10 +37,11 @@ client/baseline/
 │   └── io.py              #   RosIoMixin: 订阅注册 + 消息回调
 │
 ├── core/                  # ── 基础层 ──
-│   └── constants.py       #   全局常量 + 19 维控制向量索引 (USE_AGENT/USE_WEBUI 开关)
+│   ├── core.yaml          #   运行配置 (use_agent/use_webui/端口/速度等)
+│   └── constants.py       #   全局常量 + 19 维控制向量索引 (配置从 core.yaml 读)
 │
-├── agent/                 # ── agent 模式 (USE_AGENT=1) ──
-│   ├── config.yaml        #   LLM/模板/中断配置 (含 API Key, gitignore)
+├── agent/                 # ── agent 模式 (use_agent: true) ──
+│   ├── agent.yaml        #   LLM/模板/中断配置 (含 API Key, gitignore)
 │   ├── llm.py             #   LLM 客户端 (langchain, OpenAI 兼容)
 │   ├── planner.py         #   LLM 规划: 指令 → 模板 + 参数 (强校验)
 │   ├── renderer.py        #   模板渲染: 占位符替换 → state_sequence_agent.yaml
@@ -47,7 +49,7 @@ client/baseline/
 │   ├── task/              #   taskA~F.yaml 模板 (带 <> 占位符)
 │   └── README.md          # ★ 完整说明文档
 │
-├── frontend/              # ── WebUI 控制台 (USE_WEBUI=1) ──
+├── frontend/              # ── WebUI 控制台 (use_webui: true) ──
 │   ├── README.md          # ★ 完整说明文档
 │   └── webui/             #   hub.py (图像/日志/agent 桥接) + server.py + static/
 │
@@ -64,12 +66,16 @@ client/baseline/
 │       └── arm_kdl.py     #     手臂解析 IK
 │
 ├── policy/                # ── 学习型策略推理 ──
-│   └── smolvla/           #   SmolVLA 策略 (manip: smolvla)
-│       ├── policy.py      # 主进程 runner (spawn 子进程/订阅图像/动作队列)
+│   ├── smolvla/           #   SmolVLA 策略 (manip: smolvla)
+│   │   ├── policy.py      # 主进程 runner (spawn 子进程/订阅图像/动作队列)
+│   │   ├── process.py     # 推理服务子进程 (venv python 运行, 管道协议)
+│   │   └── smolvla.yaml  #     推理配置 (ckpt/vlm/相机/收敛阈值)
+│   └── act/               #   ACT 策略 (manip: act)
+│       ├── policy.py      # 主进程 runner (子进程推理/动作队列)
 │       ├── process.py     # 推理服务子进程 (venv python 运行, 管道协议)
-│       └── infer.yaml     # 推理配置 (ckpt/vlm/相机/收敛阈值)
+│       └── act.yaml      #     推理配置 (ckpt/相机/收敛阈值)
 │
-├── ckpt/                  #   模型权重 (挂载 :ro 随 baseline 进入容器)
+├── ckpt/                  #   模型权重 (client-final 镜像内置)
 │   ├── smolvla_arm/       #   lerobot 检查点 (checkpoints/last/pretrained_model)
 │   └── SmolVLM2-500M-Video-Instruct/   # VLM 基座
 │
@@ -82,7 +88,7 @@ client/baseline/
 │   ├── task_act/          #   ACT:    collect_*.py + act_train.sh + act_infer*.py
 │   ├── memory_fix.py      #   训练内存泄漏 monkey-patch
 │   └── README.md          # ★ 完整流程文档 (采集→训练→推理)
-├── tests/                 #   零依赖 unittest 测试 (260 例, 见第 7 节)
+├── tests/                 #   零依赖 unittest 测试 (405 例, 见第 7 节)
 ├── scripts/               #   安装工具: setup_submodules / check_installation / check_mujoco_install 等
 ├── recording/             #   修改记录文档 (修改记录_YYYYMMDD.md, 见第 8 节)
 ├── Makefile / pyproject.toml / README.md / INSTALL.md
@@ -154,7 +160,7 @@ smolvla 步骤示例 (task0 pick):
     task: "Pick up the box in front", timeout: 90}
 ```
 
-详见第 5 节「SmolVLA 策略推理」与 `policy/smolvla/infer.yaml`。
+详见第 5 节「SmolVLA 策略推理」与 `policy/smolvla/smolvla.yaml`。
 
 主循环: `trigger()` (新步骤首帧) → `enter_step()` (解析并调用) →
 `update()` (perceive 每帧扫描) → `step_done()` (收敛 + settle + 超时) →
@@ -175,22 +181,19 @@ smolvla 步骤示例 (task0 pick):
 cd client && bash docker_server.sh
 
 # 终端 2 — 客户端 (自动启动 YOLO + 序列执行)
-cd client && bash docker_client.sh            # 纯状态机 (v1 镜像, 无 lerobot)
-cd client && bash docker_client_v2.sh         # 状态机 + SmolVLA (v2 镜像, 含 venv lerobot)
+cd client && bash docker_client_final.sh    # client-final 镜像 (状态机 + agent + webui)
 ```
 
-启动脚本位于 `client/` (`docker_server.sh` / `docker_client.sh` / `docker_client_v2.sh`)。
-`docker_client*.sh` 将整个 `client/` 挂载到容器 `/workspace` (只读), 日志挂载到
-`client/logs` (可写), 并通过 `PYTHONPATH` 提供 `/workspace/baseline` (包根) +
-`yolo` + `discoverse`, 无需其他配置。
+启动脚本位于 `client/`: `docker_server.sh` / `docker_client.sh` (旧, 挂载代码 + 启动命令
+bash -c 传入) / `docker_client_final.sh` (新, 代码/ckpt/配置全量内置镜像, 零代码挂载)。
+`docker_client_final.sh` 仅挂载 `client/logs` 可写 (日志持久化); 运行配置
+(控制模式/WebUI 端口等) 统一在 `core/core.yaml`。
 
-> docker_client.sh 已切换 v4 镜像 (v3 + webui fastapi/uvicorn; v3 = v2 + agent 依赖
-> langchain/pynput) 并将挂载放宽为可写 (agent 渲染 / webui 日志需要)。
-> WebUI 端口默认 7860, 可用 `WEBUI_PORT=8000 ./client/docker_client.sh` 覆盖。
+> 运行配置 (控制模式/WebUI 端口等) 统一在 `core/core.yaml`。
 
-## 4.1 agent 模式 (USE_AGENT=1)
+## 4.1 agent 模式 (use_agent: true)
 
-在 `core/constants.py` 设 `USE_AGENT = True` 后, 机器人**不再接收 server 指令**,
+在 `core/core.yaml` 设 `use_agent: true` 后, 机器人**不再接收 server 指令**,
 改由客户端终端输入中文指令驱动 (多轮循环):
 
 ```
@@ -201,23 +204,24 @@ cd client && bash docker_client_v2.sh         # 状态机 + SmolVLA (v2 镜像, 
   → SequenceRunner.reload() → 状态机执行 → 完成后等待下一条指令
 ```
 
-- 指令来源: 客户端 stdin 或 WebUI 输入框 (`USE_WEBUI=1` 时自动切换, 终端不阻塞);
-  `USE_AGENT=1` 时不订阅 `/material/instruction`
+- 指令来源: 客户端 stdin 或 WebUI 输入框 (`use_webui: true` 时自动切换, 终端不阻塞);
+  `use_agent: true` 时不订阅 `/material/instruction`
 - 任务执行期间可中断 (pynput 全局键 X / 终端输入 `stop` / WebUI 中断按钮):
   剩余任务取消 + 底盘锁当前朝向稳住, 等待新指令
 - 详细文档: [agent/README.md](./agent/README.md)
 
-## 4.2 WebUI 控制台 (USE_WEBUI=1)
+## 4.2 WebUI 控制台 (use_webui: true)
 
-在 `core/constants.py` 设 `USE_WEBUI = True` 后, 浏览器访问 `http://<IP>:7860`:
+在 `core/core.yaml` 设 `use_webui: true` 后, 浏览器访问 `http://<IP>:7860`
+(端口由 `core/core.yaml` 的 `webui_port` 控制):
 
 - **三路相机**: Head 大窗 + 左/右腕画中画 (腕部旋转 90° 对齐物理朝向)
 - **日志**: info/manip/policy/stdout 四路实时滚动 (文件 tail, 限速)
-- **Agent 指令**: `USE_AGENT=1` 时输入框可用, 状态圆点红/绿/蓝实时显示
+- **Agent 指令**: `use_agent: true` 时输入框可用, 状态圆点红/绿/蓝实时显示
 - **项目说明**: 顶栏按钮查看 README (内置 markdown 渲染)
 
 架构要点: 内嵌 client.py 进程 (uvicorn daemon 线程), 图像回调只存零拷贝视图
-(不挤占 24Hz 主循环), 无客户端不编码。镜像 v4 已内置依赖。
+(不挤占 24Hz 主循环), 无客户端不编码。
 详细文档: [frontend/README.md](./frontend/README.md)
 
 ## 5. SmolVLA 策略推理
@@ -228,8 +232,8 @@ cd client && bash docker_client_v2.sh         # 状态机 + SmolVLA (v2 镜像, 
 
 | 进程 | 解释器 | 职责 |
 |---|---|---|
-| 主进程 (client.py) | 系统 python (与 v1 一致) | 状态机 / YOLO / ROS / runner (订阅图像、动作队列) |
-| 推理子进程 | `/opt/lerobot-venv/bin/python` (v2 镜像) | 纯计算: lerobot 策略加载 + `predict_action_chunk` |
+| 主进程 (client.py) | 系统 python | 状态机 / YOLO / ROS / runner (订阅图像、动作队列) |
+| 推理子进程 | `/opt/lerobot-venv/bin/python` (镜像内置) | 纯计算: lerobot 策略加载 + `predict_action_chunk` |
 
 推理异步化: 推理线程 (daemon) 队空时跨进程推理 (prefetch=0), 整
 chunk 填队; tick() 弹队首写 tc — 主循环 24Hz 永不被推理阻塞, 推理
@@ -237,7 +241,7 @@ chunk 填队; tick() 弹队首写 tc — 主循环 24Hz 永不被推理阻塞, �
 
 ### 5.2 推理流程
 
-1. `start()`: 读 `infer.yaml` → spawn 子进程 → 握手 (ready→start→loaded,
+1. `start()`: 读 `smolvla.yaml` → spawn 子进程 → 握手 (ready→start→loaded,
    加载 ~20s) → 注册三路图像订阅 (`/head_camera`、`/left_camera`、`/right_camera`)
 2. `tick()` (每帧 24Hz): 弹队首写 `tc`; 队空时推理线程填充 (永不阻塞)
 3. 观测: 26 维 state (19 jq, 轮子填 0 + 3 底盘位置 + 4 四元数;
@@ -254,7 +258,7 @@ chunk 填队; tick() 弹队首写 tc — 主循环 24Hz 永不被推理阻塞, �
 > **推理频率**: `n_action_steps=30` (= chunk_size), 一次执行完整 chunk
 > (~1.25s) — 训练数据初始看不到手, 推理太频繁会反复从头规划 → 来回拉扯。
 
-### 5.3 推理配置 (policy/smolvla/infer.yaml)
+### 5.3 推理配置 (policy/smolvla/smolvla.yaml)
 
 ```yaml
 ckpt: ckpt/smolvla_arm/checkpoints/last      # lerobot 检查点
@@ -273,20 +277,27 @@ max_exec_time: 10.0       # 最长执行时长 (s, 兜底推进)
 img_wait_timeout: 2.0     # 首轮推理前等三路图像就绪 (s)
 ```
 
-ckpt 与 VLM 权重位于 `ckpt/` (挂载 `:ro` 随 baseline 进入容器), yaml
+ckpt 与 VLM 权重位于 `ckpt/` (client-final 镜像内置, 构建时 COPY 进镜像), yaml
 中 `ckpt` 相对 `/workspace/baseline`。
 
 ### 5.4 镜像构建
 
 ```bash
-# v2: lerobot venv (SmolVLA 推理)
-cd Program && docker build -f client/Dockerfile.v2 -t material_sorting:offline-client_v2 .
+# v2: lerobot venv (SmolVLA 推理)  — docker/Dockerfile.lerobot
+cd Program && docker build -f client/baseline/docker/Dockerfile.lerobot \
+    -t material_sorting:offline-client_v2 .
 
-# v3: v2 + agent 依赖 (langchain/pynput)  — baseline/Dockerfile.agent
-docker build -f client/baseline/Dockerfile.agent -t material_sorting:offline-client_v3 .
+# v3: v2 + agent 依赖 (langchain/pynput)  — docker/Dockerfile.agent
+cd Program && docker build -f client/baseline/docker/Dockerfile.agent \
+    -t material_sorting:offline-client_v3 .
 
-# v4: v3 + webui 依赖 (fastapi/uvicorn)  — baseline/Dockerfile.webui (当前默认)
-docker build -f client/baseline/Dockerfile.webui -t material_sorting:offline-client_v4 .
+# v4: v3 + webui 依赖 (fastapi/uvicorn)  — docker/Dockerfile.webui
+cd Program && docker build -f client/baseline/docker/Dockerfile.webui \
+    -t material_sorting:offline-client_v4 .
+
+# client-final: v4 + 代码/ckpt/配置全量内置 (最终交付, 当前默认) — docker/Dockerfile.final
+cd client/baseline && docker build -f docker/Dockerfile.final \
+    -t material_sorting:client-final .
 ```
 
 v2 要点: 独立 venv `/opt/lerobot-venv` (torch 2.8.0+cu128 + lerobot[smolvla]==0.3.2);
@@ -301,12 +312,12 @@ v3/v4 依赖均装系统环境 (主进程内运行, 与 torch/lerobot 无冲突,
 - **IK 标定**: `control/manipulation.py` 的 `ROT_FIXED` (真机固定姿态)
 - **导航 PID / 限速**: `control/nav_controller.py` 构造默认值
 - **单步超时**: yaml 步骤 `timeout` 字段 (默认 30s)
-- **策略推理**: `policy/smolvla/infer.yaml` (收敛阈值/相机/步数)
+- **策略推理**: `policy/smolvla/smolvla.yaml` (收敛阈值/相机/步数)
 
 ## 7. 开发检查 (零依赖)
 
 ```bash
-make check    # compileall + unittest (395 例) + 可选 ruff/mypy
+make check    # compileall + unittest (405 例) + 可选 ruff/mypy
 make test     # pytest (有) / unittest (无, 默认)
 make lint     # ruff, 缺失自动跳过
 make type     # mypy, 缺失自动跳过
@@ -320,7 +331,7 @@ docker 环境均可运行:
 
 ```bash
 conda activate discoverse && make test
-make test-docker   # 默认 material_sorting:offline-client_v3 (含 agent 依赖)
+make test-docker   # 默认 material_sorting:client-final (含 agent + webui 依赖)
 ```
 
 ## 8. IK 选型说明 (阶段 0 实验结论)
@@ -370,16 +381,16 @@ task0 step4 smolvla                          # 步骤进入 (与 yaml 键对齐)
 | YOLO 检测不到盒子 | 检查 perceive 前一步的头部姿态 (perceive 为纯感知, 不设置滑台/头部) 或调整 `yolo/backends.py` 的 conf 阈值 |
 | 抓取位置偏差大 | 调整 yaml 中 `move_arm` 的 `raw_off` / `raw_rot` (真机标定) |
 | 某个步骤卡住 | 检查 `timeout` 字段 (默认 30s 自动跳过) 或 `settle` 过长 |
-| smolvla 步骤提示缺 lerobot | v1 镜像无 venv lerobot: 用 `docker_client_v2.sh` (v2 镜像), 或步骤会超时兜底跳过 |
-| smolvla 推理卡满 timeout | 放宽 `infer.yaml` 的 `converge_tol` / 减小 `converge_min`, 或调 `n_action_steps` |
+| smolvla 步骤提示缺 lerobot | 确认镜像为 v4 (含 venv lerobot); 否则步骤会超时兜底跳过 |
+| smolvla 推理卡满 timeout | 放宽 `policy/smolvla/smolvla.yaml` 的 `converge_tol` / 减小 `converge_min`, 或调 `n_action_steps` |
 | 推理子进程报错 (协议乱码) | 子进程 stdout 只走 JSON 协议; 排查日志看 `info.log` 中 `[smolvla-proc]` 行 |
 | 测试报 perception 导入错误 | 已由 `tests/__init__.py` 的路径引导防护 |
 | agent 模式 LLM 返回 404 | 模型不存在或 API Key 无权限 (微调模型需对应工作空间 Key), 见 [agent/README.md](./agent/README.md) |
-| agent 模式无输入提示 | `USE_AGENT` 需在 `core/constants.py` 设为 `True` 后重启 |
+| agent 模式无输入提示 | `core/core.yaml` 设 `use_agent: true` 后重启 |
 | agent 模式容器内中断键无效 | 无 X11 时自动降级终端输入 `stop`; 全局按键需 X 透传 (docker_client.sh 已处理) |
 | WebUI 画面黑屏 | 帧首字节需转 `Uint8Array` 取 (app.js 已修); 确认容器内话题在发布 (`stdout.log` 有 `[webui] 收到首帧`) |
-| WebUI 抱取不稳定 | 确认 v4 镜像 + hub 回调只存零拷贝视图 (旧版 rot90 挤占主循环), 见 [frontend/README.md](./frontend/README.md) |
-| WebUI 端口占用 | `WEBUI_PORT=8000 ./client/docker_client.sh` 换端口 |
+| WebUI 抱取不稳定 | 确认 client-final 镜像 + hub 回调只存零拷贝视图 (旧版 rot90 挤占主循环), 见 [frontend/README.md](./frontend/README.md) |
+| WebUI 端口占用 | 改 `core/core.yaml` 的 `webui_port` 后重启 |
 
 ## 11. 采集 / 训练 / 推理测试流程 (example/)
 

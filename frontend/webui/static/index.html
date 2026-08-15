@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MMK2 控制台</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=20260816">
 </head>
 <body>
 <header>
@@ -42,7 +42,10 @@
   <section class="col right">
     <div class="card agent-card">
       <div class="agent-head">
-        <h2>Agent 指令</h2>
+        <h2 class="clickable" id="agent-title" title="查看任务指令说明">
+          Agent 指令
+          <span id="agent-tip" class="bubble hidden">◀ 点击查看指令说明</span>
+        </h2>
         <span id="agent-dot" class="dot" title="Agent 状态"></span>
       </div>
       <textarea id="agent-input" rows="3" disabled
@@ -70,6 +73,17 @@
   </div>
 </div>
 
-<script src="/static/app.js"></script>
+<!-- 任务说明弹层 (复用项目说明样式) -->
+<div id="guide-overlay" class="overlay hidden">
+  <div class="readme-modal">
+    <div class="readme-head">
+      <span>任务指令说明</span>
+      <button id="btn-close-guide" class="mini">✕ 关闭</button>
+    </div>
+    <pre id="guide-pane">加载中…</pre>
+  </div>
+</div>
+
+<script src="/static/app.js?v=20260816"></script>
 </body>
 </html>

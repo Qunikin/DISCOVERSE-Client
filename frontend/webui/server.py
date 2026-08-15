@@ -62,6 +62,19 @@ def create_app(hub) -> FastAPI:
             return {"ok": False, "message": f"读取失败: {exc}"}
         return {"ok": True, "text": text}
 
+    @app.get("/api/task_guide")
+    async def task_guide():
+        """Agent 任务模板说明 (agent/task/README.md, 前端指令说明弹层)。"""
+        guide_path = (Path(__file__).resolve().parent.parent.parent
+                      / "agent" / "task" / "README.md")
+        if not guide_path.exists():
+            return {"ok": False, "message": "任务说明文档不存在"}
+        try:
+            text = guide_path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            return {"ok": False, "message": f"读取失败: {exc}"}
+        return {"ok": True, "text": text}
+
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket):
         await ws.accept()

@@ -1,3 +1,4 @@
+#workspace/baseline/state_sequence_smolvla.yaml
 #todo state_sequence.yaml — 任务步骤序列
 #
 # *结构: taskN: {<step>: {manip: func, 字段: 值, ...}}
@@ -27,7 +28,7 @@
 # *policy 步骤 (venv lerobot):
 #   ckpt        lerobot 检查点目录 (相对 /workspace/baseline）
 #   task        语言指令
-#   cfg         推理配置 yaml (缺省 policy/smolvla/infer.yaml)
+#   cfg         推理配置 yaml (policy/<policy_name>/<infer>.yaml)
 #
 # *core 控制中心：
 #   TASK_TIMEOUT步骤超时

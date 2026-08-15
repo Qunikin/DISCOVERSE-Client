@@ -158,6 +158,40 @@ class TestAgentInterrupt(AgentCase):
         self.assertAlmostEqual(ty, 2.0, places=6)       # 当前位置 y
         self.assertAlmostEqual(yaw, 0.0, places=6)      # 期望朝向 = 当前 yaw
 
+    def test_interrupt_holding_keeps_pub_enabled(self) -> None:
+        """中断稳住阶段: pub 保持启用 (锁朝向命令能发出去, 底盘不漂移)。
+
+        回归: 旧实现中断后 all_done 分支立即 pub.disable() → 发布门控
+        禁用零发布 → rotate/lock_yaw 纠偏命令发不出 → 底盘漂移。
+        """
+        self._ready()
+        self._submit()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.client._tick()            # 加载 (进入执行)
+        with self._ctrl._cv:
+            self._ctrl._interrupt = True
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.client._tick()            # 中断帧
+        self.assertTrue(self.client._agent_holding)     # 进入稳住阶段
+        self.assertTrue(self.client.pub._enabled)       # pub 未被禁用
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.client._tick()            # 后续帧持续驱动锁朝向
+        self.assertTrue(self.client.pub._enabled)
+
+    def test_interrupt_new_task_exits_holding(self) -> None:
+        """新任务提交 → 退出稳住阶段 (reload 正常执行)。"""
+        self._ready()
+        with self._ctrl._cv:
+            self._ctrl._interrupt = True
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.client._tick()
+        self.assertTrue(self.client._agent_holding)
+        self._submit()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.client._tick()
+        self.assertFalse(self.client._agent_holding)    # 退出稳住
+        self.assertFalse(self.client._seq.all_done)
+
     def test_interrupt_then_new_task(self) -> None:
         """中断后仍可提交新任务 (reload 恢复)。"""
         self._ready()

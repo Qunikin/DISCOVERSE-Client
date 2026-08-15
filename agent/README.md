@@ -1,6 +1,6 @@
 # agent — 语言指令控制模块
 
-> 通过 `USE_AGENT` 开关启用（`core/constants.py`）。启用后机器人**不再接收 server
+> 通过 `core/core.yaml` 的 `use_agent: true` 启用。启用后机器人**不再接收 server
 > 下发的 `/material/instruction`**，改由**客户端本地终端输入中文指令**驱动：
 > LLM 规划 → 模板渲染 → 状态机执行 → 多轮循环。
 
@@ -22,10 +22,10 @@
 # 1. 安装依赖 (langchain 全家 + pynput)
 pip install -e ".[agent]" "pynput>=1.7.0"     # 或 make agent-deps
 
-# 2. 修改 core/constants.py 启用 agent 模式
-USE_AGENT = True
+# 2. 修改 core/core.yaml 启用 agent 模式
+use_agent: true
 
-# 3. 启动 (本地 conda 环境或 docker v3 镜像)
+# 3. 启动 (本地 conda 环境或 docker client-final 镜像)
 python3 client.py
 ```
 
@@ -78,8 +78,8 @@ python3 client.py
 ```
 agent/
 ├── __init__.py       # 模块说明 + 主循环集成点
-├── config.py         # 配置加载器 (外部 config.yaml, 强制完整, 缺键报错)
-├── config.yaml       # ★ 外部配置 (LLM/模板/中断/重试; 含 API Key, 已 gitignore)
+├── config.py         # 配置加载器 (外部 agent.yaml, 强制完整, 缺键报错)
+├── agent.yaml        # ★ 外部配置 (LLM/模板/中断/重试; 含 API Key, 已 gitignore)
 ├── llm.py            # LLM 客户端 (langchain init_chat_model + JSON 提取 + 重试)
 ├── renderer.py       # 模板渲染 (占位符替换/多任务拼接/原子写/白名单预校验)
 ├── planner.py        # LLM 规划 (模板清单 → 结构化 JSON → 强校验)
@@ -120,14 +120,20 @@ agent/
 
 ## 配置
 
-编辑 `agent/config.yaml`（重启生效；**必须完整**——缺失/缺键/解析失败会直接报错，
+编辑 `agent/agent.yaml`（重启生效；**必须完整**——缺失/缺键/解析失败会直接报错，
 不会回退默认值）：
 
 ```yaml
 llm:
-  model: <模型名>                          # 模型名 (例: qwen3-vl-8b-instruct-xxxx)
+  model: <模型名>                          # 主模型 (例: qwen3-vl-8b-instruct-xxxx)
   base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
   api_key: <API Key>                      # 也可用环境变量 LLM_API_KEY 覆盖
+  temperature: 0.0
+
+llm_bak:
+  model: <模型名>                          # 备用模型 (主模型失败时自动切换)
+  base_url: <地址>                        # 例: https://api.deepseek.com
+  api_key: <API Key>
   temperature: 0.0
 
 task:
@@ -144,7 +150,10 @@ retries:
   plan: 1                                    # 规划校验重试
 ```
 
-> ⚠️ `config.yaml` 含 API Key，已被 `.gitignore` 排除；部署时需单独拷贝。
+> **llm_bak 备用模型**: 主模型连接失败/解析失败时自动切换 (llm.py 逐次回退),
+> 可选配置 — 不写该段则只有主模型。
+
+> ⚠️ `agent.yaml` 含 API Key，已被 `.gitignore` 排除；部署时需单独拷贝。
 
 ## LLM 规划与校验
 
@@ -169,14 +178,14 @@ retries:
 
 ## 中断机制
 
-任务执行期间中断方式（`config.yaml` 配置 + 输入模式）：
+任务执行期间中断方式（`agent.yaml` 配置 + 输入模式）：
 
 1. **pynput 全局按键**（默认 `x`）：延迟导入、监听全局热键，无需聚焦终端
    - 容器内需要 X11 透传（`docker_client.sh` 已处理 `DISPLAY` + `/tmp/.X11-unix`）
    - 无 X / 平台不支持时自动降级（见 2）
 2. **终端关键字**（默认 `stop`/`中断`/`停下`）：`controller` 线程 `select`
    非阻塞轮询 stdin，任务执行期间输入即中断
-3. **WebUI 中断按钮**（`USE_WEBUI=1` 时）：`request_interrupt()` → 状态机
+3. **WebUI 中断按钮**（`use_webui: true` 时）：`request_interrupt()` → 状态机
    同 pynput/stdin 路径处理
 
 中断行为（`robot._agent_tick`）：
@@ -186,7 +195,7 @@ retries:
         → notify_done() 回 IDLE → 等待下一条指令
 ```
 
-## WebUI 输入 (USE_WEBUI=1)
+## WebUI 输入 (use_webui: true)
 
 `AgentController(input_mode="webui")` 时指令来自 WebUI 输入框（不读 stdin，
 终端不再阻塞 input），提交/中断经 `submit()` / `request_interrupt()` 线程安全
@@ -199,7 +208,7 @@ retries:
 
 ```bash
 make test          # 全部测试 (本地, 含 tests/test_agent_*)
-make test-docker   # docker v3 容器内测试
+make test-docker   # docker v4 容器内测试
 ```
 
 相关测试：
@@ -228,9 +237,8 @@ A: 容器无 DISPLAY 时会自动降级为终端关键字中断（打印提示�
 如需全局按键：确保宿主有 X server，且 `docker_client.sh` 的 X11 透传生效。
 
 **Q: agent 模式下 server 指令还生效吗？**
-A: 不生效。`USE_AGENT=1` 时 `ros/io.py` 不订阅 `/material/instruction`，
+A: 不生效。`use_agent: true` 时 `ros/io.py` 不订阅 `/material/instruction`，
 任务来源唯一：客户端终端输入。
 
 **Q: 如何切换回状态机模式？**
-A: `core/constants.py` 中 `USE_AGENT = False`（代码常量，不读环境变量），
-重启 client 即可。
+A: `core/core.yaml` 中 `use_agent: false`，重启 client 即可。

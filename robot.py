@@ -89,6 +89,10 @@ class MaterialSortingClient(RosIoMixin, Node):
         self.base_hold_target: np.ndarray | None = None
         # move_arm 笛卡尔插值轨迹 (manipulation._setup_cart 设置, 每帧推进)
         self.cart_traj: dict | None = None
+        # agent 中断稳住阶段: 保持 pub 启用 (rotate 锁朝向 + lock_yaw 纠偏)
+        # 直到下一条指令; 置位期间 all_done 分支不 disable (disable 后零发布
+        # → 锁朝向命令发不出去 → 底盘漂移)
+        self._agent_holding = False
 
     def _init_sequence(self) -> None:
         """步骤序列: 加载 yaml + 注册场地/指令函数 (control/pathfinding.py)。"""
@@ -340,12 +344,14 @@ class MaterialSortingClient(RosIoMixin, Node):
         if ctrl.interrupt_requested():
             self._seq.abort()
             self._hold_heading()
+            self._agent_holding = True   # 稳住阶段: 保持发布锁朝向
             ctrl.notify_done()
             print("[agent] 已中断: 剩余任务取消, 底盘稳住, 等待新指令", flush=True)
             return
 
         # 2. 新任务已渲染 → reload (读最新 state_sequence_agent.yaml) + 清缓存
         if ctrl.task_pending():
+            self._agent_holding = False  # 新任务 → 退出稳住阶段
             try:
                 self._seq.reload()
             except Exception as exc:  # 渲染层已预校验, 失败仅提示
@@ -361,6 +367,11 @@ class MaterialSortingClient(RosIoMixin, Node):
 
         # 3. 序列驱动 (与状态机模式同构)
         if self._seq.all_done:
+            if self._agent_holding:
+                # 中断稳住: 保持发布, 持续驱动 rotate 锁朝向 +
+                # lock_yaw 纠偏 (不 disable, 否则命令发不出去底盘漂移)
+                MaNip.step_action(self)
+                return
             # 全部完成/中断后: 原地停车 + 禁用发布, 等待下一条指令
             self.nav.set_target(0.0, 0.0)
             self.pub.disable()

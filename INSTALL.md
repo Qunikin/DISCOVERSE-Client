@@ -170,31 +170,34 @@ python collect_tableside.py --mode put  --data_set_size 5 --use_gs
 
 ### 4.2 使用 Docker 运行客户端
 
-加载镜像包
-```bash
-docker load -i <镜像包>.tar.gz
-```
-启动客户端
-```bash
+推荐直接用启动脚本 (`client/docker_client_final.sh`, client-final 镜像):
 
-CLIENT_DIR=/path/to/client
-mkdir -p "$CLIENT_DIR"/logs
+```bash
+cd client && bash docker_client_final.sh
+```
+
+client-final 镜像**全量内置**: 代码 + ckpt 权重 + models 资产 + 配置 yaml +
+运行环境变量 (ROS_DOMAIN_ID/RMW/TZ/DISC_DEBUG/MANIP_LOG_ROOT/TORCH_HOME),
+启动命令在镜像 CMD 内 (source ROS + PYTHONPATH + python3 client.py)。
+脚本仅挂载 `logs/` 可写 (日志持久化) + X11 透传 (动态变量, 无法固化), 无任何代码/配置挂载。
+
+手动等价命令 (镜像包加载 + 启动):
+
+```bash
+# 加载镜像包
+docker load -i <镜像包>.tar.gz
+
+# 启动 (仅 logs 可写; 环境变量已内置, 需要覆盖时追加 -e)
+LOG_DIR=/path/to/logs
+mkdir -p "$LOG_DIR"
 
 docker run --rm -it \
   --gpus all \
   --network host \
   --ipc host \
   --name material_sorting_client \
-  -e ROS_DOMAIN_ID=99 \
-  -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
-  -v "$CLIENT_DIR":/workspace:ro \
-  -v "$CLIENT_DIR"/logs:/workspace/logs \
-  material_sorting:offline-client_v2 \
-  bash -c '
-source /opt/ros/humble/setup.bash
-export PYTHONPATH=$PYTHONPATH:/workspace/baseline:/workspace/baseline/yolo:/workspace/baseline/discoverse
-export DISCOVERSE_ASSETS_DIR=/workspace/baseline/models
-cd /workspace/baseline && PYTHONDONTWRITEBYTECODE=1 python3 client.py'
+  -v "$LOG_DIR":/workspace/logs \
+  material_sorting:client-final
 ```
 
 

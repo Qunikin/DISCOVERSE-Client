@@ -1,0 +1,25 @@
+#workspace/baseline/policy/act/act.yaml
+# ACT 推理配置
+ckpt: ckpt/act_pick/checkpoints/last
+device: cuda
+
+n_action_steps: 40
+prefetch_level: 0
+vel_factor: 1.0
+
+cam_ids: [0, 1, 2]
+cam_topics:
+  0: /head_camera/color/image_raw
+  1: /left_camera/color/image_raw
+  2: /right_camera/color/image_raw
+image_h: 480
+image_w: 640
+
+# 动作收敛判定:
+converge_tol: 0.2
+converge_min: 3
+min_exec_time: 1.0
+max_exec_time_pick: 10.0
+max_exec_time_put: 10.0
+
+img_wait_timeout: 2.0

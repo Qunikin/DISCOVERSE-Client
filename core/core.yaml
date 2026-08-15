@@ -1,0 +1,18 @@
+#workspace/baseline/core/core.yaml
+# 客户端运行配置 (core/constants.py 加载)
+
+# ── 控制模式 ──
+use_agent: false                # agent 语言指令模式
+use_webui: false                # WebUI 控制台
+
+# ── WebUI ──
+webui_host: 0.0.0.0
+webui_port: 7860
+
+# ── 运行参数 ──
+task_timeout: 30.0              # 单状态超时
+speed: 2.5                      # 全局动作速度系数
+preload_policy: true            # 策略权重异步预加载
+
+# ── 任务步骤序列文件 ──
+sequence: state_sequence.yaml

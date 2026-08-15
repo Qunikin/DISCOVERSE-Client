@@ -27,7 +27,7 @@ import yaml
 from control.utils import _log, _plog, _tlog
 from core.constants import IDX_GRIP_L, IDX_GRIP_R, PRELOAD_POLICY
 
-DEFAULT_CFG_PATH = "policy/act/infer.yaml"
+DEFAULT_CFG_PATH = "policy/act/act.yaml"
 VENV_PYTHON = "/opt/lerobot-venv/bin/python"   # 容器内推理解释器
 
 

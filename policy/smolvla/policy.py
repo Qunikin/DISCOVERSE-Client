@@ -34,7 +34,7 @@ from core.constants import (
     PRELOAD_POLICY,
 )
 
-DEFAULT_CFG_PATH = "policy/smolvla/infer.yaml"
+DEFAULT_CFG_PATH = "policy/smolvla/smolvla.yaml"
 VENV_PYTHON = "/opt/lerobot-venv/bin/python"   # 容器内推理解释器
 JUMP_WARN = 0.15                               # 动作跳变告警阈值 (rad)
 

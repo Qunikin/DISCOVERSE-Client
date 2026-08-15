@@ -167,7 +167,7 @@ main {
   font-size: 13px;
   font-weight: 600;
 }
-#readme-pane {
+#readme-pane, #guide-pane {
   flex: 1;
   overflow-y: auto;
   padding: 14px 16px;
@@ -175,26 +175,27 @@ main {
   line-height: 1.7;
   color: var(--text);
 }
-/* markdown 渲染样式 */
-#readme-pane h1, #readme-pane h2, #readme-pane h3, #readme-pane h4 {
+/* markdown 渲染样式 (readme/guide 弹层共用) */
+#readme-pane h1, #readme-pane h2, #readme-pane h3, #readme-pane h4,
+#guide-pane h1, #guide-pane h2, #guide-pane h3, #guide-pane h4 {
   margin: 14px 0 8px;
   color: #fff;
 }
 #readme-pane h1 { font-size: 20px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
-#readme-pane h2 { font-size: 17px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
-#readme-pane h3 { font-size: 15px; }
-#readme-pane h4 { font-size: 13.5px; }
-#readme-pane p { margin: 6px 0; }
-#readme-pane ul, #readme-pane ol { margin: 6px 0 6px 22px; }
-#readme-pane li { margin: 2px 0; }
-#readme-pane code {
+#readme-pane h2, #guide-pane h2 { font-size: 17px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+#readme-pane h3, #guide-pane h3 { font-size: 15px; }
+#readme-pane h4, #guide-pane h4 { font-size: 13.5px; }
+#readme-pane p, #guide-pane p { margin: 6px 0; }
+#readme-pane ul, #readme-pane ol, #guide-pane ul, #guide-pane ol { margin: 6px 0 6px 22px; }
+#readme-pane li, #guide-pane li { margin: 2px 0; }
+#readme-pane code, #guide-pane code {
   background: rgba(255, 255, 255, 0.08);
   padding: 1px 5px;
   border-radius: 3px;
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 12px;
 }
-#readme-pane pre {
+#readme-pane pre, #guide-pane pre {
   background: #0d1117;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -202,32 +203,32 @@ main {
   overflow-x: auto;
   margin: 8px 0;
 }
-#readme-pane pre code {
+#readme-pane pre code, #guide-pane pre code {
   background: none;
   padding: 0;
   font-size: 12px;
   line-height: 1.5;
 }
-#readme-pane blockquote {
+#readme-pane blockquote, #guide-pane blockquote {
   border-left: 3px solid var(--accent);
   padding: 2px 12px;
   margin: 8px 0;
   color: var(--muted);
 }
-#readme-pane table {
+#readme-pane table, #guide-pane table {
   border-collapse: collapse;
   margin: 8px 0;
   width: 100%;
   font-size: 12.5px;
 }
-#readme-pane th, #readme-pane td {
+#readme-pane th, #readme-pane td, #guide-pane th, #guide-pane td {
   border: 1px solid var(--border);
   padding: 4px 10px;
   text-align: left;
 }
-#readme-pane th { background: rgba(255, 255, 255, 0.06); }
-#readme-pane hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
-#readme-pane a { color: var(--accent); }
+#readme-pane th, #guide-pane th { background: rgba(255, 255, 255, 0.06); }
+#readme-pane hr, #guide-pane hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+#readme-pane a, #guide-pane a { color: var(--accent); }
 
 /* ── Agent 输入 ── */
 .agent-head {
@@ -235,6 +236,35 @@ main {
   justify-content: space-between;
   align-items: center;
 }
+/* Agent 指令标题: 可点击 + hover 变色 (无下划线) */
+h2.clickable {
+  cursor: pointer;
+  transition: color 0.15s;
+  position: relative;
+}
+/* 首次提示冒泡框: 方形 + 文字内嵌左箭头指向标题 */
+.bubble {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 400;
+  padding: 4px 10px;
+  border-radius: 4px;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  animation: bubble-pulse 1.6s ease-in-out infinite;
+  z-index: 5;
+}
+.bubble.hidden { display: none; }
+@keyframes bubble-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
 /* 状态圆点: 红=不可用, 绿=空闲, 蓝=运行中; Head 相机: 橙=等待中 */
 .dot {
   width: 10px;

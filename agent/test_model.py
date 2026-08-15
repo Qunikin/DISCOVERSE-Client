@@ -14,7 +14,7 @@
     # 只打印原始回复 (不解析)
     python agent/test_model.py --raw "把桌面的黄色盒子放到货架第3层，然后把棕色盒子放到桌面右侧"
 
-依赖: 已配置 agent/config.yaml (LLM 模型/Key); 改模型名即可对比。
+依赖: 已配置 agent/agent.yaml (LLM 模型/Key); 改模型名即可对比。
 退出码: 0=全部标准用例通过, 1=有未通过 (边界用例仅观察不计分)。
 """
 from __future__ import annotations
@@ -32,27 +32,28 @@ if str(ROOT) not in sys.path:
 from agent import llm, planner  # noqa: E402
 import agent.planner as P  # noqa: E402
 
-#: 测试用例集: (说明, 指令, 期望模板序列, 期望参数子集)
+#: 测试用例集: (说明, 指令, 期望 [(模板, 参数子集), ...] 按任务顺序)
 #: 期望参数只断言子集 (模型可能给出额外合理参数, 不允许则校验层会拦截)
 CASES = [
     ("桌面粉盒 → 货架第4层",
      "把桌面的粉色盒子放到货架第4层",
-     ["taskA"], {"target_body": "box_pink", "level": 3}),
+     [("taskA", {"target_body": "box_pink", "level": 3})]),
     ("货架第3层棕盒 → 桌面左侧",
      "把货架第3层的棕色盒子放到桌面左侧",
-     ["taskB"], {"level": 2, "target_body": "box_brown", "side": "left"}),
+     [("taskB", {"level": 2, "target_body": "box_brown", "side": "left"})]),
     ("返回结束区 (无参数)",
      "返回结束区",
-     ["taskE"], {}),
+     [("taskE", {})]),
     ("多任务: 黄盒→货架第3层, 棕盒→桌面右侧",
      "把桌面的黄色盒子放到货架第3层，然后把棕色盒子放到桌面右侧",
-     ["taskA", "taskD"], {"target_body": "box_yellow", "level": 3}),
+     [("taskA", {"target_body": "box_yellow", "level": 2}),
+      ("taskD", {"target_body": "box_brown", "side": "right"})]),
     ("白障顶黄盒 → 货架第2层左侧",
      "把白障顶部的黄色盒子放到货架第2层的左侧",
-     ["taskC"], {"target_body": "box_yellow", "level": 1}),
+     [("taskC", {"target_body": "box_yellow", "level": 1})]),
     ("货架第2层粉盒 → 货架第4层",
      "把货架第2层的粉色盒子放到货架第4层",
-     ["taskF"], {"level": 1, "target_body": "box_pink", "level_to": 3}),
+     [("taskF", {"level": 1, "target_body": "box_pink", "level_to": 3})]),
 ]
 
 #: 边界用例 (观察用, 不判成败): 模型会把非法输入纠正为最近合法值;
@@ -63,8 +64,11 @@ EDGE_CASES = [
 ]
 
 
-def run_case(desc: str, instruction: str, want_templates, want_params) -> bool:
-    """单用例: 原始回复 + 解析结果 + 期望比对。返回是否通过。"""
+def run_case(desc: str, instruction: str, want: list) -> bool:
+    """单用例: 原始回复 + 解析结果 + 逐任务期望比对。返回是否通过。
+
+    want: [(模板, 参数子集), ...] 按任务顺序; 参数只断言子集。
+    """
     print(f"\n▶ {desc}\n  指令: {instruction}")
     try:
         raw = llm.chat_text(P._build_prompt(instruction, P._template_catalog(
@@ -77,14 +81,22 @@ def run_case(desc: str, instruction: str, want_templates, want_params) -> bool:
     if plan is None:
         print("  解析结果: None (校验失败)")
         return False
-    got = [p["template"] for p in plan]
-    params = plan[0]["params"]
-    ok = got == want_templates and all(
-        params.get(k) == v for k, v in want_params.items())
     print(f"  解析结果: {json.dumps(plan, ensure_ascii=False)}")
-    if not ok:
-        print(f"  ✗ 期望模板 {want_templates} / 参数 {want_params}")
-    else:
+    if len(plan) != len(want):
+        print(f"  ✗ 期望 {len(want)} 个任务, 实际 {len(plan)}")
+        return False
+    ok = True
+    for i, (item, (tpl, params)) in enumerate(zip(plan, want)):
+        if item["template"] != tpl:
+            print(f"  ✗ 任务{i + 1}: 期望模板 {tpl}, 实际 {item['template']}")
+            ok = False
+            continue
+        for k, v in params.items():
+            if item["params"].get(k) != v:
+                print(f"  ✗ 任务{i + 1} ({tpl}): 期望参数 {k}={v},"
+                      f" 实际 {item['params'].get(k)}")
+                ok = False
+    if ok:
         print("  ✓ 通过")
     return ok
 
@@ -121,8 +133,8 @@ def main() -> int:
 
     passed = 0
     total = len(CASES)
-    for desc, ins, want_t, want_p in CASES:
-        if run_case(desc, ins, want_t, want_p):
+    for desc, ins, want in CASES:
+        if run_case(desc, ins, want):
             passed += 1
     print(f"\n{'=' * 64}")
     print(f"正常用例: {passed}/{total} 通过")

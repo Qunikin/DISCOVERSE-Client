@@ -259,15 +259,7 @@ function inlineMd(s) {
 }
 
 function openReadme() {
-  $("readme-overlay").classList.remove("hidden");
-  $("readme-pane").textContent = "加载中…";
-  fetch("/api/readme").then((r) => r.json()).then((d) => {
-    if (d && d.ok) {
-      $("readme-pane").innerHTML = mdToHtml(d.text);
-    } else {
-      $("readme-pane").textContent = "加载失败: " + ((d && d.message) || "未知错误");
-    }
-  }).catch(() => { $("readme-pane").textContent = "加载失败: 网络错误"; });
+  openDoc("readme", "/api/readme");
 }
 $("btn-readme").addEventListener("click", openReadme);
 $("btn-close-readme").addEventListener("click", () => {
@@ -279,7 +271,39 @@ $("readme-overlay").addEventListener("click", (ev) => {
   }
 });
 
+/* ---------------- 文档弹层 (项目说明 / 任务指令说明) ---------------- */
+function openDoc(id, url) {
+  const overlay = $(id + "-overlay"), pane = $(id + "-pane");
+  overlay.classList.remove("hidden");
+  pane.textContent = "加载中…";
+  fetch(url).then((r) => r.json()).then((d) => {
+    if (d && d.ok) {
+      pane.innerHTML = mdToHtml(d.text);
+    } else {
+      pane.textContent = "加载失败: " + ((d && d.message) || "未知错误");
+    }
+  }).catch(() => { pane.textContent = "加载失败: 网络错误"; });
+}
+
+/* ---------------- 任务指令说明 (Agent 标题点击) ---------------- */
+function openGuide() {
+  $("agent-tip").classList.add("hidden");   // 打开后隐藏冒泡
+  openDoc("guide", "/api/task_guide");
+}
+$("agent-title").addEventListener("click", openGuide);
+$("btn-close-guide").addEventListener("click", () => {
+  $("guide-overlay").classList.add("hidden");
+});
+$("guide-overlay").addEventListener("click", (ev) => {
+  if (ev.target === $("guide-overlay")) {
+    $("guide-overlay").classList.add("hidden");
+  }
+});
+
 /* ---------------- 启动 ---------------- */
+// 首次打开: 冒泡提示点击查看指令说明 (0.5s 后出现, 4s 后或点击后消失)
+setTimeout(() => $("agent-tip").classList.remove("hidden"), 500);
+setTimeout(() => $("agent-tip").classList.add("hidden"), 4000);
 fetch("/api/health").then((r) => r.json()).then((s) => {
   if (s && typeof s.agent_enabled !== "undefined") applyState(s);
 }).catch(() => { /* 等 ws 连接后的 state 事件 */ });

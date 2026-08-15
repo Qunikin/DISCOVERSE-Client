@@ -12,12 +12,13 @@
 #   make compile      # compileall 语法检查 (总是执行)
 #   make format       # ruff format (缺失则跳过)
 #   make agent-deps   # 安装 agent 依赖 (langchain 全家 + pynput)
-#   make test-docker  # docker 容器内跑单测 (默认 v3 镜像)
+#   make webui-deps   # 安装 webui 依赖 (fastapi + uvicorn)
+#   make test-docker  # docker 容器内跑单测
 
 # 本地 conda discoverse 环境: make PYTHON=/home/qunikin/miniconda3/envs/discoverse/bin/python test
 PYTHON ?= python3
-# docker 测试镜像 (webui 依赖需 v4; agent 依赖需 v3)
-IMAGE ?= material_sorting:offline-client_v4
+# docker 测试镜像 (client-final = v4 + 启动命令 CMD/ENV 固化)
+IMAGE ?= material_sorting:client-final
 
 .PHONY: check lint type test compile format agent-deps webui-deps test-docker
 
@@ -64,14 +65,14 @@ agent-deps:
 	@echo "✔ agent 依赖安装完成"
 
 # ── webui 依赖 (FastAPI + uvicorn, 内嵌 client.py 进程) ──────────────
-# 与 Dockerfile.webui 对齐; v4 镜像已内置。
+# 与 Dockerfile.webui 对齐; client-final 镜像已内置。
 webui-deps:
 	$(PYTHON) -m pip install "fastapi>=0.115" "uvicorn[standard]>=0.30"
 	@echo "✔ webui 依赖安装完成"
 
 # ── docker 容器内测试 (挂载 :ro, 与部署一致) ─────────────────────────
-# 默认镜像 material_sorting:offline-client_v3 (含 agent 依赖);
-# 可用 make test-docker IMAGE=material_sorting:offline-client 指定旧镜像。
+# 默认镜像 material_sorting:client-final;
+# 可用 make test-docker IMAGE=material_sorting:offline-client_v4 指定旧镜像。
 test-docker:
 	@docker image inspect $(IMAGE) >/dev/null 2>&1 || \
 		(echo "⚠ 镜像 $(IMAGE) 不存在, 跳过" && exit 0)

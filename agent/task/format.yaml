@@ -27,7 +27,7 @@
 # *policy 步骤 (venv lerobot):
 #   ckpt        lerobot 检查点目录 (相对 /workspace/baseline）
 #   task        语言指令
-#   cfg         推理配置 yaml (缺省 policy/smolvla/infer.yaml)
+#   cfg         推理配置 yaml (缺省 policy/smolvla/smolvla.yaml)
 #
 # *core 控制中心：
 #   TASK_TIMEOUT步骤超时

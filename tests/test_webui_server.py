@@ -333,6 +333,15 @@ class TestFastAPI(unittest.TestCase):
         self.assertTrue(data["ok"])
         self.assertIn("README", data["text"])
 
+    def test_task_guide(self):
+        """/api/task_guide 返回任务模板说明文档。"""
+        r = self.client.get("/api/task_guide")
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertTrue(data["ok"])
+        self.assertIn("taskA", data["text"])
+        self.assertIn("举例任务", data["text"])
+
     def _recv_until(self, ws, want_type: str, max_tries: int = 5):
         """轮询接收直到指定类型事件 (连接时先推 state 事件)。"""
         for _ in range(max_tries):

@@ -1,6 +1,6 @@
-"""agent/config.py — 配置加载器 (外部 agent/config.yaml, 强制完整)。
+"""agent/config.py — 配置加载器 (外部 agent/agent.yaml, 强制完整)。
 
-config.yaml 必须存在且包含全部必需键, 缺失/损坏直接抛 RuntimeError 
+agent.yaml 必须存在且包含全部必需键, 缺失/损坏直接抛 RuntimeError 
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 
 AGENT_DIR = Path(__file__).resolve().parent
-CONFIG_PATH = AGENT_DIR / "config.yaml"
+CONFIG_PATH = AGENT_DIR / "agent.yaml"
 
 #: 必需键清单 (缺失任一键即报错)
 _REQUIRED = {
@@ -61,6 +61,17 @@ LLM_MODEL = _CFG["llm"]["model"]
 LLM_BASE_URL = _CFG["llm"]["base_url"]
 LLM_API_KEY = os.environ.get("LLM_API_KEY") or _CFG["llm"]["api_key"]
 LLM_TEMPERATURE = float(_CFG["llm"]["temperature"])
+
+#: 备用模型配置 (llm_bak 为可选键; 缺失 = 无备用, 主模型失败即报错)
+LLM_BAK = None
+_bak = _get(_CFG, ("llm_bak",))
+if isinstance(_bak, dict) and _bak.get("model") and _bak.get("base_url"):
+    LLM_BAK = {
+        "model": str(_bak["model"]),
+        "base_url": str(_bak["base_url"]),
+        "api_key": str(_bak.get("api_key", "")),
+        "temperature": float(_bak.get("temperature", LLM_TEMPERATURE)),
+    }
 
 TASK_DIR = AGENT_DIR / _CFG["task"]["dir"]
 OUTPUT_YAML = _CFG["task"]["output_yaml"]

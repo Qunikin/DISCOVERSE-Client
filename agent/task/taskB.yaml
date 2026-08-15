@@ -9,16 +9,16 @@ task0:
   4: {manip: move_forward, target: <shelf(x)>, offset: [0.65, 0.0]}
   5: {manip: rotate, target: <target_body>, offset: [0.0, 0.0]}
   6: {manip: move_arm, target: <target_body>,
-      raw_off: [ 0.05, 0.210, -0.02], raw_grip: 0.3,
+      raw_off: [ 0.05, 0.210, 0.00], raw_grip: 0.3,
       raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both}
   7: {manip: move_arm, target: <target_body>,
-      raw_off: [-0.05, 0.200, -0.02], raw_grip: 0.9,
+      raw_off: [-0.05, 0.200, 0.00], raw_grip: 0.9,
       raw_rot: [pi/2.1, 0, pi/2+pi/2.1], side: both}
   8: {manip: move_arm, target: <target_body>,
-      raw_off: [-0.05, 0.128, -0.02], raw_grip: 1.0,
+      raw_off: [-0.05, 0.128, 0.00], raw_grip: 1.0,
       raw_rot: [pi/2.1, 0, pi/2+pi/2.1], side: both}
   9: {manip: move_arm, target: <target_body>,
-      raw_off: [-0.02, 0.128,  0.00], raw_grip: 1.0,
+      raw_off: [-0.02, 0.128, 0.02], raw_grip: 1.0,
       raw_rot: [pi/1.8, 0, pi/2+pi/2.1], side: both}
   10: {manip: reverse, dist: 0.4}
     # transfer

@@ -1,6 +1,2 @@
-#*taskE 返回结束区
-task0:
-  0: {manip: rotate, target: endzone(), offset: [0.0, 0.0]}
-  1: {manip: move_forward, target: endzone(), offset: [0.0, 0.0]}
-  2: {manip: rotate, target: endzone(), offset: [0.0, 1.0]}
-  3: {manip: raise_head_slide}
+# agent 临时文件，用于存储 agent 的状态序列
+#输入任务指令后会被agent刷新

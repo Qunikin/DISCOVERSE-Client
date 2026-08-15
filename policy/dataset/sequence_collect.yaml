@@ -1,3 +1,4 @@
+#初始化到对应步骤位置，采集数据
 config: 
   use_vedios: false
 

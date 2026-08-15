@@ -36,7 +36,7 @@ discoverse/aigc/rodin/images/*
 discoverse/aigc/rodin/videos/*
 
 # agent 配置 
-agent/config.yaml
+agent/agent.yaml
 
 # Copy from https://github.com/github/gitignore/blob/main/Python.gitignore d1c5e90de7543bd7489606f813ebf69d4d49473b
 # Byte-compiled / optimized / DLL files

@@ -1,0 +1,12 @@
+# Dockerfile.final 构建排除
+
+# 构建/开发产物
+*.egg-info/
+__pycache__/
+*.pyc
+*.pyo
+
+# 运行时数据
+logs/
+outputs/
+data/
