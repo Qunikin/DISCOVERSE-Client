@@ -169,13 +169,15 @@ retries:
 
 ## 中断机制
 
-任务执行期间两种中断方式（`config.yaml` 配置）：
+任务执行期间中断方式（`config.yaml` 配置 + 输入模式）：
 
 1. **pynput 全局按键**（默认 `x`）：延迟导入、监听全局热键，无需聚焦终端
    - 容器内需要 X11 透传（`docker_client.sh` 已处理 `DISPLAY` + `/tmp/.X11-unix`）
    - 无 X / 平台不支持时自动降级（见 2）
 2. **终端关键字**（默认 `stop`/`中断`/`停下`）：`controller` 线程 `select`
    非阻塞轮询 stdin，任务执行期间输入即中断
+3. **WebUI 中断按钮**（`USE_WEBUI=1` 时）：`request_interrupt()` → 状态机
+   同 pynput/stdin 路径处理
 
 中断行为（`robot._agent_tick`）：
 
@@ -183,6 +185,13 @@ retries:
 中断请求 → seq.abort() (清空剩余任务) → _hold_heading() (rotate 锁当前朝向稳住底盘)
         → notify_done() 回 IDLE → 等待下一条指令
 ```
+
+## WebUI 输入 (USE_WEBUI=1)
+
+`AgentController(input_mode="webui")` 时指令来自 WebUI 输入框（不读 stdin，
+终端不再阻塞 input），提交/中断经 `submit()` / `request_interrupt()` 线程安全
+投递；状态变化经 `on_state_change` 回调广播给前端（圆点/按钮实时更新）。
+详见 [frontend/README.md](../frontend/README.md)。
 
 中断后**不会**自动回结束区，机器人原地稳住等指令。
 

@@ -16,6 +16,9 @@ from core.constants import (
     SPEED,
     TASK_TIMEOUT,
     USE_AGENT,
+    USE_WEBUI,
+    WEBUI_HOST,
+    WEBUI_PORT,
 )
 
 __all__ = [
@@ -34,4 +37,7 @@ __all__ = [
     "SPEED",
     "TASK_TIMEOUT",
     "USE_AGENT",
+    "USE_WEBUI",
+    "WEBUI_HOST",
+    "WEBUI_PORT",
 ]

@@ -16,17 +16,17 @@
 
 # 本地 conda discoverse 环境: make PYTHON=/home/qunikin/miniconda3/envs/discoverse/bin/python test
 PYTHON ?= python3
-# docker 测试镜像 (agent 依赖需 v3)
-IMAGE ?= material_sorting:offline-client_v3
+# docker 测试镜像 (webui 依赖需 v4; agent 依赖需 v3)
+IMAGE ?= material_sorting:offline-client_v4
 
-.PHONY: check lint type test compile format agent-deps test-docker
+.PHONY: check lint type test compile format agent-deps webui-deps test-docker
 
 check: compile lint type test
 	@echo "✔ make check 全部通过"
 
 compile:
 	$(PYTHON) -m compileall -q client.py robot.py perception.py ros core control \
-		discoverse tests yolo policy agent
+		discoverse tests yolo policy agent frontend
 	@echo "✔ compileall 语法检查通过"
 
 lint:
@@ -62,6 +62,12 @@ format:
 agent-deps:
 	$(PYTHON) -m pip install -e ".[agent]" "pynput>=1.7.0"
 	@echo "✔ agent 依赖安装完成"
+
+# ── webui 依赖 (FastAPI + uvicorn, 内嵌 client.py 进程) ──────────────
+# 与 Dockerfile.webui 对齐; v4 镜像已内置。
+webui-deps:
+	$(PYTHON) -m pip install "fastapi>=0.115" "uvicorn[standard]>=0.30"
+	@echo "✔ webui 依赖安装完成"
 
 # ── docker 容器内测试 (挂载 :ro, 与部署一致) ─────────────────────────
 # 默认镜像 material_sorting:offline-client_v3 (含 agent 依赖);

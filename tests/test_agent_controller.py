@@ -201,5 +201,92 @@ class TestAgentController(unittest.TestCase):
         self.assertEqual(self.ctrl.state, EXITED)
 
 
+class TestWebuiMode(unittest.TestCase):
+    """input_mode="webui": 不读 stdin, 指令来自 submit()/request_interrupt()。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = str(Path(self.tmp.name) / "state_sequence_agent.yaml")
+        self.ctrl = AgentController(out_path=self.out, input_mode="webui")
+        self._plan_patch = mock.patch(
+            "agent.controller.planner.plan",
+            return_value=[{"template": "taskA",
+                           "params": {"target_body": "box_pink", "level": 3}}])
+        self._render_patch = mock.patch(
+            "agent.controller.renderer.render_multi", return_value="")
+
+    def test_submit_public_sets_pending(self):
+        """submit() 投递 → pending + RUNNING (与 stdin 模式同语义)。"""
+        with self._plan_patch, self._render_patch:
+            ok = self.ctrl.submit("把桌面的粉色盒子放到货架第4层")
+        self.assertTrue(ok)
+        self.assertTrue(self.ctrl.task_pending())
+        self.assertEqual(self.ctrl.state, RUNNING)
+
+    def test_submit_rejected_when_running(self):
+        """RUNNING 时 submit 拒绝 (不调规划)。"""
+        with self._plan_patch, self._render_patch:
+            self.ctrl.submit("第一个任务")
+        with mock.patch("agent.controller.planner.plan") as m:
+            ok = self.ctrl.submit("第二个任务")
+        m.assert_not_called()
+        self.assertFalse(ok)
+
+    def test_submit_empty_rejected(self):
+        self.assertFalse(self.ctrl.submit("   "))
+        self.assertFalse(self.ctrl.submit(""))
+
+    def test_request_interrupt_running(self):
+        with self._plan_patch, self._render_patch:
+            self.ctrl.submit("任务")
+        self.assertTrue(self.ctrl.request_interrupt())
+        self.assertTrue(self.ctrl.interrupt_requested())
+
+    def test_request_interrupt_idle_rejected(self):
+        self.assertFalse(self.ctrl.request_interrupt())
+
+    def test_webui_skips_confirmation(self):
+        """webui 模式忽略 confirm_before_execute (无 stdin 可问)。"""
+        self.ctrl.confirm_before_execute = True
+        with self._plan_patch, self._render_patch, \
+                mock.patch.object(self.ctrl, "_ask_confirmation") as m:
+            ok = self.ctrl.submit("任务")
+        self.assertTrue(ok)
+        m.assert_not_called()
+
+    def test_webui_run_never_reads_stdin(self):
+        """webui 模式 _run 全程不调 input() — stdin 无人读, 无争抢。
+
+        流程: 线程启动 → IDLE 等待 → submit 投递 → RUNNING →
+        主循环 notify_done → 回 IDLE → 再次 submit → 多轮。
+        """
+        t_reads = []
+
+        def fake_read():
+            t_reads.append(1)
+            return None    # EOF → 线程退出 (若被调用)
+
+        def _drive():
+            with self._plan_patch, self._render_patch:
+                self.ctrl.submit("把桌面的粉色盒子放到货架第4层")
+                self.ctrl.notify_loaded()
+                self.ctrl.notify_done()
+                self.ctrl.submit("返回结束区")
+                self.ctrl.notify_loaded()
+                self.ctrl.notify_done()
+            # 关键: 不 stop() 则 _run 在 IDLE 无限等待 (webui 不读 stdin)
+            self.ctrl.stop()
+
+        with mock.patch.object(self.ctrl, "_read_line_idle",
+                               side_effect=fake_read):
+            timer = threading.Timer(0.15, _drive)
+            timer.start()
+            self.ctrl._run()
+            timer.cancel()
+        self.assertEqual(t_reads, [])     # 从未读 stdin
+        self.assertEqual(self.ctrl.state, EXITED)
+
+
 if __name__ == "__main__":
     unittest.main()

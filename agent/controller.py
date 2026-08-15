@@ -1,13 +1,19 @@
 """agent/controller.py — 输入/中断线程 (AgentController)。
 
 状态机 (多轮循环):
-    IDLE    阻塞 input() 读中文指令 → planner.plan → renderer.render_multi
-            (原子覆盖写 state_sequence_agent.yaml) → 置 task_pending → RUNNING
-    RUNNING 主循环执行任务; 本线程 select 轮询 stdin + pynput 全局中断键
-            → 中断 → 置 interrupt_requested; 主循环通知 done/aborted → 回 IDLE
+    IDLE    收指令 (stdin input() 或 webui submit()) → planner.plan →
+            renderer.render_multi (原子覆盖写 state_sequence_agent.yaml)
+            → 置 task_pending → RUNNING
+    RUNNING 主循环执行任务; 中断源: pynput 全局键 / stdin 关键字 / webui
+            request_interrupt → 主循环通知 done/aborted → 回 IDLE
 
-中断降级: pynput 延迟导入 (import 即尝试连接 X); 无 DISPLAY → 纯 stdin
-关键字中断 (config.INTERRUPT_WORDS)。与主循环通过条件变量同步, 不碰 ROS。
+input_mode:
+    stdin   (默认) 终端阻塞 input() 读指令; confirm_before_execute 可用
+    webui   不读 stdin (IDLE 条件变量等待), 指令来自 WebUI submit();
+            终端保留 pynput/关键字中断; confirm_before_execute 忽略
+
+中断降级: pynput 延迟导入 (import 即尝试连接 X); 无 DISPLAY → 纯
+stdin/webui 中断。与主循环通过条件变量同步, 不碰 ROS。
 """
 from __future__ import annotations
 
@@ -30,12 +36,16 @@ class AgentController:
 
     def __init__(self, out_path: str = config.OUTPUT_YAML,
                  task_dir=config.TASK_DIR,
-                 confirm_before_execute: bool = False) -> None:
+                 confirm_before_execute: bool = False,
+                 input_mode: str = "stdin") -> None:
         """out_path/task_dir: 渲染输出路径与模板目录;
-        confirm_before_execute: 执行前要求用户确认 ([y/n])。"""
+        confirm_before_execute: 执行前要求用户确认 ([y/n], 仅 stdin 模式);
+        input_mode: "stdin" (终端 input 读指令) | "webui" (submit() 投递)。"""
         self.out_path = out_path
         self.task_dir = task_dir
         self.confirm_before_execute = confirm_before_execute
+        self.input_mode = input_mode
+        self.on_state_change = None   # 回调: on_state_change(state: str)
         self._cv = threading.Condition()
         self._state = IDLE
         self._task_pending = False     # 新渲染任务待主循环 reload 加载
@@ -68,20 +78,27 @@ class AgentController:
 
     # ── 主循环侧通知 ───────────────────────────────────────────────────
 
+    def _set_state(self, state: str) -> None:
+        """置状态 + 通知 on_state_change (webui 圆点/按钮实时更新)。"""
+        with self._cv:
+            changed = self._state != state
+            self._state = state
+            self._cv.notify_all()
+        if changed and self.on_state_change is not None:
+            try:
+                self.on_state_change(state)
+            except Exception:
+                pass   # 监听方异常不阻断状态机
+
     def notify_loaded(self) -> None:
         """主循环已 reload 新任务并开始执行 → 清 pending, 置 RUNNING。"""
         with self._cv:
             self._task_pending = False
-            if self._state != EXITED:
-                self._state = RUNNING
-            self._cv.notify_all()
+        self._set_state(RUNNING)
 
     def notify_done(self) -> None:
         """全部任务执行完毕 → 回 IDLE (等待下一条指令)。"""
-        with self._cv:
-            if self._state != EXITED:
-                self._state = IDLE
-            self._cv.notify_all()
+        self._set_state(IDLE)
 
     # ── 线程主体 ───────────────────────────────────────────────────────
 
@@ -100,8 +117,11 @@ class AgentController:
             self._cv.notify_all()
 
     def _run(self) -> None:
-        print("[agent] 语言指令模式已启动。输入任务指令开始执行; "
-              "输入 'exit' 退出。", flush=True)
+        if self.input_mode == "webui":
+            print("[agent] 语言指令模式已启动 (WebUI 输入)。", flush=True)
+        else:
+            print("[agent] 语言指令模式已启动。输入任务指令开始执行; "
+                  "输入 'exit' 退出。", flush=True)
         try:
             while True:
                 with self._cv:
@@ -110,6 +130,10 @@ class AgentController:
                     if self._state == RUNNING:
                         # RUNNING 时让出 stdin (留给主循环中断监听),
                         # 否则 input() 会把 stop/中断 当新指令吞掉。
+                        self._cv.wait(timeout=0.5)
+                        continue
+                    if self.input_mode == "webui":
+                        # webui 模式: 不读 stdin, 等 submit() 投递
                         self._cv.wait(timeout=0.5)
                         continue
                 line = self._read_line_idle()
@@ -155,8 +179,9 @@ class AgentController:
         print(f"\n[agent] 已生成 {len(plan)} 个任务: {self._last_plan_text}",
               flush=True)
 
-        # 3. (可选) 执行前确认
-        if self.confirm_before_execute and not self._ask_confirmation():
+        # 3. (可选) 执行前确认 (仅 stdin 模式; webui 模式直接执行)
+        if (self.input_mode == "stdin" and self.confirm_before_execute
+                and not self._ask_confirmation()):
             print("[agent] 任务已取消, 请输入新指令。", flush=True)
             return
 
@@ -171,18 +196,42 @@ class AgentController:
         with self._cv:
             self._task_pending = True
             self._interrupt = False
-            if self._state != EXITED:
-                self._state = RUNNING
+        self._set_state(RUNNING)
         print("[agent] 任务执行中… 按 X 或输入 stop/中断/停下 可中断。",
               flush=True)
 
     def _ask_confirmation(self) -> bool:
-        """询问用户是否确认执行 ([y/n], 默认 y)。"""
+        """询问用户是否确认执行 ([y/n], 默认 y)。仅 stdin 模式调用。"""
         try:
             resp = input().strip().lower()
             return resp in ("", "y", "yes", "是", "确认")
         except (EOFError, KeyboardInterrupt):
             return False
+
+    # ── WebUI 输入桥接 (input_mode="webui") ────────────────────────────
+
+    def submit(self, line: str) -> bool:
+        """WebUI 投递指令 (线程安全)。成功进入规划返回 True;
+        RUNNING 状态 (任务执行中) 拒绝, 返回 False。"""
+        line = line.strip()
+        if not line:
+            return False
+        with self._cv:
+            if self._state == EXITED:
+                return False
+            if self._state == RUNNING:
+                return False
+        self._submit_task(line)
+        return True
+
+    def request_interrupt(self) -> bool:
+        """WebUI 中断请求 (线程安全)。RUNNING 时置中断标记, 返回 True。"""
+        with self._cv:
+            if self._state != RUNNING:
+                return False
+            self._interrupt = True
+        print("[agent] 收到中断请求 (webui)", flush=True)
+        return True
 
     # ── RUNNING: 中断监听 ──────────────────────────────────────────────
 

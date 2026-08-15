@@ -15,6 +15,7 @@ import time
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -195,7 +196,17 @@ class TestSequenceConstant(unittest.TestCase):
 
 
 class ClientCase(unittest.TestCase):
-    """构造 MaterialSortingClient + 最小 yaml 序列。"""
+    """构造 MaterialSortingClient + 最小 yaml 序列。
+
+    模式固定: USE_AGENT/USE_WEBUI 是代码常量 (用户本地可切换), 测试
+    通过类属性显式固定, 与本地开关解耦:
+      - 默认状态机模式 (AGENT_MODE=False, WEBUI_MODE=False)
+      - AgentCase (test_agent_integration) 覆盖 AGENT_MODE=True
+      - TestWebui 覆盖 WEBUI_MODE=True
+    """
+
+    AGENT_MODE = False
+    WEBUI_MODE = False
 
     def setUp(self) -> None:
         self._tmp = tempfile.NamedTemporaryFile(
@@ -204,7 +215,20 @@ class ClientCase(unittest.TestCase):
         self._tmp.close()
         self._orig_path = seq_mod.DEFAULT_SEQUENCE_PATH
         seq_mod.DEFAULT_SEQUENCE_PATH = self._tmp.name
+        import ros.io as io_mod
+        self._mode_patchers = [
+            mock.patch.object(robot_mod, "USE_AGENT", self.AGENT_MODE),
+            mock.patch.object(io_mod, "USE_AGENT", self.AGENT_MODE),
+            mock.patch.object(robot_mod, "USE_WEBUI", self.WEBUI_MODE),
+        ]
+        for p in self._mode_patchers:
+            p.start()
+        self.addCleanup(self._stop_mode_patchers)
         self.client = robot_mod.MaterialSortingClient()
+
+    def _stop_mode_patchers(self) -> None:
+        for p in self._mode_patchers:
+            p.stop()
 
     def tearDown(self) -> None:
         seq_mod.DEFAULT_SEQUENCE_PATH = self._orig_path
@@ -307,6 +331,40 @@ class TestReadProps(ClientCase):
             self.client.arm_vel,
             [-0.1 * (i + 1) for i in range(3, 9)]
             + [-0.1 * (i + 1) for i in range(10, 16)])
+
+
+class TestWebui(ClientCase):
+    """WEBUI_MODE=1: _init_webui 被调用 (mock 掉真实启动)。"""
+
+    WEBUI_MODE = True
+
+    def setUp(self) -> None:
+        self._webui_patcher = mock.patch.object(
+            robot_mod.MaterialSortingClient, "_init_webui")
+        self.mock_webui = self._webui_patcher.start()
+        self.addCleanup(self._webui_patcher.stop)
+        super().setUp()
+
+    def test_webui_init_called_when_enabled(self) -> None:
+        """WEBUI_MODE=1 → 构造时调用 _init_webui。"""
+        self.mock_webui.assert_called_once()
+
+
+class TestWebuiInit(ClientCase):
+    """_init_webui 本体: hub.start() + uvicorn 线程 (mock, 构造不开 webui)。"""
+
+    def test_init_webui_starts_hub_and_uvicorn(self) -> None:
+        fake_hub = mock.MagicMock()
+        with mock.patch("frontend.webui.hub.WebUiHub",
+                        return_value=fake_hub) as hub_cls, \
+                mock.patch("frontend.webui.server.create_app") as ca, \
+                mock.patch("uvicorn.run") as ur:
+            self.client._init_webui()
+        hub_cls.assert_called_once_with(self.client, None)
+        fake_hub.start.assert_called_once()
+        ca.assert_called_once_with(fake_hub)
+        ur.assert_called_once()
+        self.assertIs(self.client._webui_hub, fake_hub)
 
 
 if __name__ == "__main__":

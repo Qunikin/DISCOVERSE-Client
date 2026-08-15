@@ -1,11 +1,14 @@
-# 文旅搬运 ROS2 客户端 — state_sequence 全驱动版
+# 文旅搬运 ROS2 客户端
 
 > 状态机完全由 `state_sequence.yaml` 驱动 (每步 = 一次 manipulation 函数调用),
 > 操控 API 对齐 DISCOVERSE 仿真框架的 `manipulation_utils.py` (pick_to_shelf 风格)。
 > 旧状态机 (State 枚举 / 转移表 / task_planner) 与 `task_params.yaml` 已删除。
 >
-> 可选 **agent 模式** (`USE_AGENT=1`): 客户端本地终端输入中文指令 → LLM 规划 →
+> 可选 **agent 模式** (`USE_AGENT=1`): 客户端本地终端/WebUI 输入中文指令 → LLM 规划 →
 > 模板渲染 → 状态机执行 (详见 [agent/README.md](./agent/README.md))。
+>
+> 可选 **WebUI 控制台** (`USE_WEBUI=1`): 内嵌 FastAPI 网页, 三路相机实时画面 +
+> 日志滚动 + Agent 指令输入 (详见 [frontend/README.md](./frontend/README.md))。
 
 ## 0. 安装
 
@@ -33,16 +36,20 @@ client/baseline/
 │   └── io.py              #   RosIoMixin: 订阅注册 + 消息回调
 │
 ├── core/                  # ── 基础层 ──
-│   └── constants.py       #   全局常量 + 19 维控制向量索引 (含 USE_AGENT 开关)
+│   └── constants.py       #   全局常量 + 19 维控制向量索引 (USE_AGENT/USE_WEBUI 开关)
 │
 ├── agent/                 # ── agent 模式 (USE_AGENT=1) ──
 │   ├── config.yaml        #   LLM/模板/中断配置 (含 API Key, gitignore)
 │   ├── llm.py             #   LLM 客户端 (langchain, OpenAI 兼容)
 │   ├── planner.py         #   LLM 规划: 指令 → 模板 + 参数 (强校验)
 │   ├── renderer.py        #   模板渲染: 占位符替换 → state_sequence_agent.yaml
-│   ├── controller.py      #   输入/中断线程 (多轮循环)
+│   ├── controller.py      #   输入/中断线程 (stdin/webui 双模式)
 │   ├── task/              #   taskA~F.yaml 模板 (带 <> 占位符)
 │   └── README.md          # ★ 完整说明文档
+│
+├── frontend/              # ── WebUI 控制台 (USE_WEBUI=1) ──
+│   ├── README.md          # ★ 完整说明文档
+│   └── webui/             #   hub.py (图像/日志/agent 桥接) + server.py + static/
 │
 ├── control/               # ── 运动控制层 ──
 │   ├── manipulation.py    # ★ 高层操控 API (move_arm/hoist/rotate/...)
@@ -177,8 +184,9 @@ cd client && bash docker_client_v2.sh         # 状态机 + SmolVLA (v2 镜像, 
 `client/logs` (可写), 并通过 `PYTHONPATH` 提供 `/workspace/baseline` (包根) +
 `yolo` + `discoverse`, 无需其他配置。
 
-> docker_client.sh 已切换 v3 镜像 (含 agent 依赖 langchain/pynput) 并将挂载
-> 放宽为可写 (agent 模式渲染 `state_sequence_agent.yaml` 需要)。
+> docker_client.sh 已切换 v4 镜像 (v3 + webui fastapi/uvicorn; v3 = v2 + agent 依赖
+> langchain/pynput) 并将挂载放宽为可写 (agent 渲染 / webui 日志需要)。
+> WebUI 端口默认 7860, 可用 `WEBUI_PORT=8000 ./client/docker_client.sh` 覆盖。
 
 ## 4.1 agent 模式 (USE_AGENT=1)
 
@@ -193,10 +201,24 @@ cd client && bash docker_client_v2.sh         # 状态机 + SmolVLA (v2 镜像, 
   → SequenceRunner.reload() → 状态机执行 → 完成后等待下一条指令
 ```
 
-- 指令来源唯一: 客户端 stdin; `USE_AGENT=1` 时不订阅 `/material/instruction`
-- 任务执行期间可按 ESC (pynput 全局键) 或输入 `stop` 中断:
+- 指令来源: 客户端 stdin 或 WebUI 输入框 (`USE_WEBUI=1` 时自动切换, 终端不阻塞);
+  `USE_AGENT=1` 时不订阅 `/material/instruction`
+- 任务执行期间可中断 (pynput 全局键 X / 终端输入 `stop` / WebUI 中断按钮):
   剩余任务取消 + 底盘锁当前朝向稳住, 等待新指令
 - 详细文档: [agent/README.md](./agent/README.md)
+
+## 4.2 WebUI 控制台 (USE_WEBUI=1)
+
+在 `core/constants.py` 设 `USE_WEBUI = True` 后, 浏览器访问 `http://<IP>:7860`:
+
+- **三路相机**: Head 大窗 + 左/右腕画中画 (腕部旋转 90° 对齐物理朝向)
+- **日志**: info/manip/policy/stdout 四路实时滚动 (文件 tail, 限速)
+- **Agent 指令**: `USE_AGENT=1` 时输入框可用, 状态圆点红/绿/蓝实时显示
+- **项目说明**: 顶栏按钮查看 README (内置 markdown 渲染)
+
+架构要点: 内嵌 client.py 进程 (uvicorn daemon 线程), 图像回调只存零拷贝视图
+(不挤占 24Hz 主循环), 无客户端不编码。镜像 v4 已内置依赖。
+详细文档: [frontend/README.md](./frontend/README.md)
 
 ## 5. SmolVLA 策略推理
 
@@ -254,17 +276,22 @@ img_wait_timeout: 2.0     # 首轮推理前等三路图像就绪 (s)
 ckpt 与 VLM 权重位于 `ckpt/` (挂载 `:ro` 随 baseline 进入容器), yaml
 中 `ckpt` 相对 `/workspace/baseline`。
 
-### 5.4 镜像构建 (client/Dockerfile.v2)
+### 5.4 镜像构建
 
 ```bash
+# v2: lerobot venv (SmolVLA 推理)
 cd Program && docker build -f client/Dockerfile.v2 -t material_sorting:offline-client_v2 .
+
+# v3: v2 + agent 依赖 (langchain/pynput)  — baseline/Dockerfile.agent
+docker build -f client/baseline/Dockerfile.agent -t material_sorting:offline-client_v3 .
+
+# v4: v3 + webui 依赖 (fastapi/uvicorn)  — baseline/Dockerfile.webui (当前默认)
+docker build -f client/baseline/Dockerfile.webui -t material_sorting:offline-client_v4 .
 ```
 
-- 基于 `offline-client`, 新增独立 venv `/opt/lerobot-venv`
-- venv 仅装: torch 2.8.0+cu128 / torchvision 0.23.0 / numpy 2.2.6 /
-  scipy 1.15.3 / pyyaml + `lerobot[smolvla]==0.3.2`
-- apt 只更新主源 (跳过 sources.list.d 国外源): `-o Dir::Etc::sourceparts=-`
-- pip 清华源 + `--timeout 120`
+v2 要点: 独立 venv `/opt/lerobot-venv` (torch 2.8.0+cu128 + lerobot[smolvla]==0.3.2);
+apt 只更新主源 (`-o Dir::Etc::sourceparts=-`); pip 清华源。
+v3/v4 依赖均装系统环境 (主进程内运行, 与 torch/lerobot 无冲突, 构建期 import 验证)。
 
 ## 6. 调参
 
@@ -279,12 +306,13 @@ cd Program && docker build -f client/Dockerfile.v2 -t material_sorting:offline-c
 ## 7. 开发检查 (零依赖)
 
 ```bash
-make check    # compileall + unittest (348 例) + 可选 ruff/mypy
+make check    # compileall + unittest (395 例) + 可选 ruff/mypy
 make test     # pytest (有) / unittest (无, 默认)
 make lint     # ruff, 缺失自动跳过
 make type     # mypy, 缺失自动跳过
 make agent-deps   # 安装 agent 依赖 (langchain 全家 + pynput)
-make test-docker  # docker v3 容器内测试 (IMAGE 变量可指定镜像)
+make webui-deps   # 安装 webui 依赖 (fastapi + uvicorn)
+make test-docker  # docker v4 容器内测试 (IMAGE 变量可指定镜像)
 ```
 
 测试不依赖 rclpy / lerobot (推理模块通过注入 fake 子进程桩测试), conda 或
@@ -349,6 +377,9 @@ task0 step4 smolvla                          # 步骤进入 (与 yaml 键对齐)
 | agent 模式 LLM 返回 404 | 模型不存在或 API Key 无权限 (微调模型需对应工作空间 Key), 见 [agent/README.md](./agent/README.md) |
 | agent 模式无输入提示 | `USE_AGENT` 需在 `core/constants.py` 设为 `True` 后重启 |
 | agent 模式容器内中断键无效 | 无 X11 时自动降级终端输入 `stop`; 全局按键需 X 透传 (docker_client.sh 已处理) |
+| WebUI 画面黑屏 | 帧首字节需转 `Uint8Array` 取 (app.js 已修); 确认容器内话题在发布 (`stdout.log` 有 `[webui] 收到首帧`) |
+| WebUI 抱取不稳定 | 确认 v4 镜像 + hub 回调只存零拷贝视图 (旧版 rot90 挤占主循环), 见 [frontend/README.md](./frontend/README.md) |
+| WebUI 端口占用 | `WEBUI_PORT=8000 ./client/docker_client.sh` 换端口 |
 
 ## 11. 采集 / 训练 / 推理测试流程 (example/)
 

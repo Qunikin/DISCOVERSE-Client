@@ -32,6 +32,7 @@ if str(_BASE) not in sys.path:
 
 import rclpy  # noqa: E402
 
+from core.constants import USE_WEBUI as _USE_WEBUI  # noqa: E402
 from robot import MaterialSortingClient  # noqa: E402
 
 
@@ -71,6 +72,18 @@ def _redirect_stderr(log_dir: str) -> None:
     os.close(fd)
 
 
+def _redirect_stdout(log_dir: str) -> None:
+    """进程级 stdout → {log_dir}/stdout.log (fd 1 重定向, 仅 USE_WEBUI)。
+
+    agent 的 print (规划/执行/中断消息) 走 stdout; webui 模式经日志
+    tail 广播到浏览器。终端即无输出 (日志面板替代)。
+    """
+    fd = os.open(os.path.join(log_dir, "stdout.log"),
+                 os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    os.dup2(fd, 1)
+    os.close(fd)
+
+
 def _spawn_yolo(robot) -> subprocess.Popen:
     """子进程启动 YOLO 感知节点 (yolo/box_detect.py), 日志 → yolo.log。
 
@@ -103,6 +116,9 @@ def main() -> None:
     log_dir = _prepare_log_dir()
     print(f"Logging to: {log_dir}")
     _redirect_stderr(log_dir)
+    if _USE_WEBUI:
+        # webui 模式: stdout → stdout.log (webui 日志面板广播, 终端无输出)
+        _redirect_stdout(log_dir)
     rclpy.init()
     node = MaterialSortingClient()
     node._yolo_proc = _spawn_yolo(node)

@@ -1,7 +1,0 @@
-# smolAgent Web UI 运行依赖
-# 安装到 lerobot conda 环境(与 smolAgent 相同的运行环境):
-#   /home/wjw/anaconda3/envs/lerobot/bin/pip install -r requirements.txt
-# 其余依赖(langgraph/langchain/lerobot/mujoco/torch/websockets 等)由 smolAgent 的
-# 运行环境提供,本项目不再重复声明,也不会修改 smolAgent/requirements.txt。
-fastapi>=0.115
-uvicorn>=0.30

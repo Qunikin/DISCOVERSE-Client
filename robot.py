@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 import traceback
 
@@ -26,7 +27,7 @@ from control.arm_controller import ArmController
 from control.nav_controller import NavController
 from control.publishers import ActionPublisher
 from control.sequence import SequenceRunner
-from core.constants import CTRL_DIM, USE_AGENT
+from core.constants import CTRL_DIM, USE_AGENT, USE_WEBUI
 from control.libs.mmk2_kdl import MMK2Kdl
 from perception import Perception
 from ros.io import RosIoMixin
@@ -110,6 +111,8 @@ class MaterialSortingClient(RosIoMixin, Node):
 
         if USE_AGENT:
             self._init_agent_controller()
+        if USE_WEBUI:
+            self._init_webui()
         self._seq = SequenceRunner(self)
         if USE_AGENT:
             # 占位序列仅供构造成功; 启动即清空 → 停车等待首条终端指令
@@ -143,8 +146,38 @@ class MaterialSortingClient(RosIoMixin, Node):
             self.get_logger().error(f"agent 占位渲染失败: {exc}")
             raise
         self._agent_controller = agent_controller.AgentController(
-            out_path=agent_config.OUTPUT_YAML, task_dir=agent_config.TASK_DIR)
+            out_path=agent_config.OUTPUT_YAML, task_dir=agent_config.TASK_DIR,
+            input_mode="webui" if USE_WEBUI else "stdin")
         self._agent_controller.start()
+
+    def _init_webui(self) -> None:
+        """webui 模式: 启动 WebUI 中枢 (图像订阅/日志 tail) + uvicorn 线程。
+
+        内嵌 client.py 进程 (daemon 线程), 不创建独立 rclpy 节点;
+        失败仅告警不阻断主流程 (日志/状态机不受影响)。
+        """
+        try:
+            from frontend.webui.hub import WebUiHub
+            from frontend.webui.server import create_app
+            import uvicorn
+            from core.constants import WEBUI_HOST, WEBUI_PORT
+        except Exception as exc:  # 依赖缺失 → 禁用 webui
+            self.get_logger().error(f"webui 初始化失败 (依赖缺失?): {exc}")
+            return
+
+        hub = WebUiHub(self, getattr(self, "_agent_controller", None))
+        self._webui_hub = hub
+        hub.start()
+        app = create_app(hub)
+        t = threading.Thread(
+            target=uvicorn.run,
+            kwargs=dict(app=app, host=WEBUI_HOST, port=WEBUI_PORT,
+                        log_level="warning", access_log=False),
+            daemon=True, name="webui-server")
+        t.start()
+        self.get_logger().info(
+            f"webui server: http://{WEBUI_HOST}:{WEBUI_PORT} "
+            f"(agent={'on' if USE_AGENT else 'off'})")
 
     def _init_io(self) -> None:
         """ROS IO: 订阅 + 检测触发发布器 + 24 Hz 主循环定时器。"""

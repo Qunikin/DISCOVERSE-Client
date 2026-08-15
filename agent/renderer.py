@@ -190,13 +190,18 @@ def render_multi(plan: List[dict], task_dir: Path, out_path: str) -> str:
 
 
 def _atomic_write(path: str, text: str) -> None:
-    """原子写: 同目录 tmp + os.replace (崩溃不留下半截文件)。"""
+    """原子写: 同目录 tmp + os.replace (崩溃不留下半截文件)。
+
+    写后 chmod 0o666: 容器内 root 属主 → 宿主用户可读 (同 client.py
+    日志目录 chmod 0o777 的做法, 否则容器重启后宿主读不了 yaml)。
+    """
     path = os.path.abspath(path)
     d = os.path.dirname(path)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".agent_", suffix=".yaml.tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fp:
             fp.write(text)
+        os.chmod(tmp, 0o666)
         os.replace(tmp, path)
     except BaseException:
         try:

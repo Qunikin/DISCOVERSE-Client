@@ -29,7 +29,9 @@ from tests.test_robot import (
 
 
 class AgentCase(ClientCase):
-    """agent 模式客户端: USE_AGENT 常量改写 + 渲染输出重定向 tmp。"""
+    """agent 模式客户端: 固定 AGENT_MODE=True + 渲染输出重定向 tmp。"""
+
+    AGENT_MODE = True
 
     def setUp(self) -> None:
         self._agent_tmp = tempfile.TemporaryDirectory()
@@ -38,9 +40,6 @@ class AgentCase(ClientCase):
 
         import agent.config as ac
         self._patchers = [
-            mock.patch.object(robot_mod, "USE_AGENT", True),
-            mock.patch.object(
-                __import__("ros.io", fromlist=["USE_AGENT"]), "USE_AGENT", True),
             mock.patch.object(ac, "OUTPUT_YAML", self._out),
             # 不启动真实 input 线程 (daemon input 会阻塞测试)
             mock.patch("agent.controller.AgentController.start"),

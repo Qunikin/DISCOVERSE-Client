@@ -10,6 +10,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -317,8 +318,10 @@ class TestScore(unittest.TestCase):
     def test_score_callback(self):
         node = FakeNode()
         # _setup_subscribers 注册 6 个话题 (odom/joint_state/detections/
-        # detect_ready/instruction/score)
-        node._setup_subscribers()
+        # detect_ready/instruction/score) — 强制 USE_AGENT=False
+        # (instruction 订阅仅状态机模式存在, agent 模式不订阅)
+        with mock.patch("ros.io.USE_AGENT", False):
+            node._setup_subscribers()
         topics = [t for t, _ in node.subs]
         self.assertEqual(len(topics), 6)
         self.assertIn("/slamware_ros_sdk_server_node/odom", topics)

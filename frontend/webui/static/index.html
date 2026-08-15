@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMK2 控制台</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">🤖 MMK2 控制台</div>
+  <div class="hdr-right">
+    <button id="btn-readme" class="mini">📖 项目说明</button>
+    <span id="conn-pill" class="pill conn">连接中…</span>
+  </div>
+</header>
+
+<main>
+  <!-- 左栏: 实时画面 (head 大窗 + 腕部画中画) -->
+  <section class="col left">
+    <div class="card video-card grow">
+      <div class="agent-head">
+        <h3>Head Camera</h3>
+        <span id="cam-dot" class="dot" title="画面状态"></span>
+      </div>
+      <div class="vid-stage">
+        <img id="vid-head" alt="等待画面">
+        <div id="cam-wait" class="cam-wait">DISCOVERSE</div>
+        <div class="pip pip-left">
+          <span class="pip-tag">L</span>
+          <img id="vid-left" alt="左腕">
+        </div>
+        <div class="pip pip-right">
+          <span class="pip-tag">R</span>
+          <img id="vid-right" alt="右腕">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 右栏: 日志 + Agent 输入 -->
+  <section class="col right">
+    <div class="card agent-card">
+      <div class="agent-head">
+        <h2>Agent 指令</h2>
+        <span id="agent-dot" class="dot" title="Agent 状态"></span>
+      </div>
+      <textarea id="agent-input" rows="3" disabled
+        placeholder="agent 不可用"></textarea>
+      <div class="btn-row">
+        <button id="btn-submit" class="primary" disabled>▶ 提交</button>
+        <button id="btn-interrupt" class="danger" disabled>⏹ 中断</button>
+      </div>
+    </div>
+    <div class="card grow">
+      <h2>日志 <button id="btn-clear-log" class="mini">清空</button></h2>
+      <pre id="log-pane"></pre>
+    </div>
+  </section>
+</main>
+
+<!-- README 弹层 -->
+<div id="readme-overlay" class="overlay hidden">
+  <div class="readme-modal">
+    <div class="readme-head">
+      <span>项目说明</span>
+      <button id="btn-close-readme" class="mini">✕ 关闭</button>
+    </div>
+    <pre id="readme-pane">加载中…</pre>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

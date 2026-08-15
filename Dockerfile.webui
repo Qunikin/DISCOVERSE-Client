@@ -1,0 +1,39 @@
+# Dockerfile.webui — material_sorting:offline-client_v4
+#
+# 基于 offline-client_v3 (ROS2 Humble + py3.10 + torch 2.8.0+cu128 + lerobot venv
+# + agent 依赖 langchain/pynput)。
+# v4 新增: WebUI 控制台 (frontend/webui/) 运行依赖 — FastAPI + uvicorn。
+#
+# 架构: WebUI 内嵌 client.py 进程 (uvicorn daemon 线程), 图像订阅复用
+# robot 节点, 因此只需在系统 python 装 fastapi/uvicorn, 无需新 venv。
+#
+# 构建: docker build -f client/baseline/Dockerfile.webui \
+#           -t material_sorting:offline-client_v4 .
+# 运行: docker_client.sh (镜像名已切换 v4)
+
+FROM material_sorting:offline-client_v3
+
+# ── pip 镜像源 (继承 v3 环境变量, 冗余声明确保独立构建可用) ────────────
+ENV PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+    PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn \
+    PIP_TIMEOUT=120 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_NO_CACHE_DIR=1
+
+# ── webui 依赖: FastAPI + uvicorn (系统环境, 与主进程同解释器) ─────────
+RUN python3 -m pip install --upgrade pip && \
+    python3 -m pip install \
+        "fastapi>=0.115" \
+        "uvicorn[standard]>=0.30"
+
+# ── 验证: webui 依赖 import + 基座完整性 (失败即构建失败) ───────────────
+# 注意: 不 import pynput (import 即连 X, 构建环境无 DISPLAY); uvicorn 用
+# standard extra 需 uvloop/httptools, 一并 import 验证。
+RUN python3 -c "import fastapi, uvicorn, starlette, cv2, numpy, yaml; \
+    import importlib.metadata as md; \
+    print('webui deps ok: fastapi', md.version('fastapi'), \
+          '| uvicorn', md.version('uvicorn'), \
+          '| starlette', md.version('starlette'), \
+          '| cv2', cv2.__version__)" && \
+    python3 -c "import langchain, langchain_openai, torch; \
+    print('base ok: langchain | torch', torch.__version__)"
