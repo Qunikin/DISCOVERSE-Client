@@ -21,7 +21,7 @@ from typing import List, Optional
 import numpy as np
 import yaml
 
-from core.constants import SEQUENCE, TASK_TIMEOUT
+from core.constants import SEQUENCE, TASK_TIMEOUT, PRELOAD_POLICY
 import control.manipulation as MaNip
 
 #: 默认序列文件 (由 core.constants.SEQUENCE 统一控制, 部署 cwd 为 /workspace/baseline)
@@ -98,7 +98,13 @@ class SequenceRunner:
 
     def __init__(self, robot, path: Optional[str] = None) -> None:
         self.robot = robot
-        path = path or DEFAULT_SEQUENCE_PATH
+        self.path = path or DEFAULT_SEQUENCE_PATH
+        self._load(self.path)
+        # 启动即预加载第一个 policy 步骤权重 (不阻塞状态机)
+        self._preload_next_policy()
+
+    def _load(self, path: str) -> None:
+        """读 yaml 并构建任务/步骤列表 (构造与 reload 共用)。"""
         with open(path, "r", encoding="utf-8") as fp:
             data = yaml.safe_load(fp) or {}
 
@@ -119,12 +125,40 @@ class SequenceRunner:
                 self.tasks.append(steps)
 
         if not self.tasks:
-            raise ValueError("state_sequence.yaml 未定义任何任务")
+            raise ValueError(f"{path} 未定义任何任务")
         self.task_idx = 0
         self.step_idx = 0
         self.new_step = True
         self._step_cnt = 0
         self._last_log = 0.0
+
+    # ── 运行期重载 / 中断 (agent 多轮任务 / 中断用) ───────────────────
+
+    def reload(self, path: Optional[str] = None) -> None:
+        """重新加载 yaml (默认同一路径) 并重置运行态。
+
+        agent 每轮新指令渲染覆盖写 state_sequence_agent.yaml 后调用,
+        从 task0 重新开始执行 (多轮连续对话)。加载失败保持原序列不变。
+        """
+        new_path = path or self.path
+        old_tasks = self.tasks
+        old_state = (self.task_idx, self.step_idx, self.new_step)
+        try:
+            self._load(new_path)
+        except Exception:
+            # 回滚: 保持原任务与运行态 (调用方捕获后提示重输)
+            self.tasks = old_tasks
+            self.task_idx, self.step_idx, self.new_step = old_state
+            raise
+        self.path = new_path
+        self._preload_next_policy()
+
+    def abort(self) -> None:
+        """清空剩余任务 → all_done=True (中断: 机器人停下等待新指令)。"""
+        self.tasks = []
+        self.task_idx = 0
+        self.step_idx = 0
+        self.new_step = True
 
     # ── 构造 ────────────────────────────────────────────────────────────
 
@@ -223,6 +257,8 @@ class SequenceRunner:
         else:
             self.task_idx += 1
             self.step_idx = 0
+        # 前一个权重用完即预加载下一个 (幂等)
+        self._preload_next_policy()
 
     def enter_step(self) -> None:
         """进入当前步骤: 求值字段 → 调用对应 MaNip 函数 (仅一次)。
@@ -366,6 +402,43 @@ class SequenceRunner:
         runner = getattr(self, "_act_runner_inst", None)
         if runner is not None:
             runner.stop()
+
+    # ── policy 权重异步预加载 ─────────────────────────────────────────
+
+    def _preload_next_policy(self) -> None:
+        """预加载下一个 policy 步骤权重 (后台子进程, 不阻塞状态机)。
+
+        从当前位置向后找第一个 smolvla/act 步骤调 runner.preload()
+        (内部幂等); 失败只记日志, 不影响推进。
+        """
+        if not PRELOAD_POLICY:
+            return
+        for t in range(self.task_idx, len(self.tasks)):
+            steps = self.tasks[t]
+            # 当前任务从当前步骤起 (已推进到 policy 步骤本身则幂等跳过)
+            start = self.step_idx if t == self.task_idx else 0
+            for s in steps[start:]:
+                if s.manip not in (_SMOLVLA, _ACT):
+                    continue
+                entry = s.entry
+                ckpt = entry.get("ckpt")
+                if not ckpt:
+                    continue
+                try:
+                    if s.manip == _SMOLVLA:
+                        runner = self._smolvla_runner()
+                        if hasattr(runner, "preload"):
+                            runner.preload(ckpt=str(ckpt),
+                                           task=str(entry.get("task", "")),
+                                           cfg_path=entry.get("cfg"))
+                    else:
+                        runner = self._act_runner()
+                        if hasattr(runner, "preload"):
+                            runner.preload(ckpt=str(ckpt),
+                                           cfg_path=entry.get("cfg"))
+                except Exception as exc:
+                    self._log(f"preload 失败: {exc}")
+                return          # 每次只预加载最近目标
 
     # ── 完成判定 ────────────────────────────────────────────────────────
 

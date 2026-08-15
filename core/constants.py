@@ -7,9 +7,14 @@
 """
 from enum import IntEnum
 
+USE_AGENT = False                   #: 控制模式
+
 TASK_TIMEOUT = 30.0                 #: 单状态超时 (秒), 防止状态卡死
 SPEED = 2.5                         #: 全局动作速度系数
-SEQUENCE = "state_sequence_smolvla.yaml"    #: 任务步骤序列文件
+#: 任务步骤序列文件: USE_AGENT=1 时由 agent 渲染生成 (baseline 根目录)
+SEQUENCE = ("state_sequence_agent.yaml" if USE_AGENT
+            else "state_sequence.yaml")
+PRELOAD_POLICY = True               #: 策略权重异步预加载
 
 
 class TCIndex(IntEnum):

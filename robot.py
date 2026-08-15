@@ -26,7 +26,7 @@ from control.arm_controller import ArmController
 from control.nav_controller import NavController
 from control.publishers import ActionPublisher
 from control.sequence import SequenceRunner
-from core.constants import CTRL_DIM
+from core.constants import CTRL_DIM, USE_AGENT
 from control.libs.mmk2_kdl import MMK2Kdl
 from perception import Perception
 from ros.io import RosIoMixin
@@ -101,19 +101,50 @@ class MaterialSortingClient(RosIoMixin, Node):
             MaNip.setup_policy_log_file(log_dir)
         self._targets: dict = {}
 
-        # ── 裁判指令 (io._on_instruction 填充) ──
+        # ── 裁判指令 (io._on_instruction 填充; agent 模式不订阅/不使用) ──
         self._instructions = None        # 指令任务数组 (None=未收到, 待机)
         self._last_instr_raw = None      # 去重: 最近一次原始指令串
 
         # yaml 表达式注册 (场地/指令函数, 见 control/pathfinding.py)
         Pf.register(self)
 
+        if USE_AGENT:
+            self._init_agent_controller()
         self._seq = SequenceRunner(self)
+        if USE_AGENT:
+            # 占位序列仅供构造成功; 启动即清空 → 停车等待首条终端指令
+            self._seq.abort()
         self.get_logger().info(
             f"sequence loaded: {len(self._seq.tasks)} tasks, "
             f"{sum(len(t) for t in self._seq.tasks)} steps")
-        self.get_logger().info(
-            "waiting for /material/instruction ...")
+        if USE_AGENT:
+            self.get_logger().info(
+                "agent mode: waiting for terminal instruction ...")
+        else:
+            self.get_logger().info(
+                "waiting for /material/instruction ...")
+
+    def _init_agent_controller(self) -> None:
+        """agent 模式: 启动输入线程 + 渲染默认占位序列 (taskE)。
+
+        占位序列保证 SequenceRunner 构造成功 (启动时 state_sequence_agent.yaml
+        必须存在); 首条终端指令到达后由 _agent_tick 渲染覆盖写 + reload。
+        """
+        from agent import config as agent_config
+        from agent import controller as agent_controller
+        from agent import renderer as agent_renderer
+
+        # 启动前渲染默认占位 (taskE 返回结束区, 无参数), 失败即启动失败
+        try:
+            agent_renderer.render_multi(
+                [{"template": "taskE", "params": {}}],
+                agent_config.TASK_DIR, agent_config.OUTPUT_YAML)
+        except Exception as exc:
+            self.get_logger().error(f"agent 占位渲染失败: {exc}")
+            raise
+        self._agent_controller = agent_controller.AgentController(
+            out_path=agent_config.OUTPUT_YAML, task_dir=agent_config.TASK_DIR)
+        self._agent_controller.start()
 
     def _init_io(self) -> None:
         """ROS IO: 订阅 + 检测触发发布器 + 24 Hz 主循环定时器。"""
@@ -213,11 +244,15 @@ class MaterialSortingClient(RosIoMixin, Node):
             self.get_logger().info("YOLO node ready (warmed)")
 
     def _tick(self) -> None:
-        """24 Hz 主循环: 等 YOLO 就绪 → 等指令 → 序列驱动 → 每帧动作管线。"""
+        """24 Hz 主循环: 等 YOLO 就绪 → 指令/序列驱动 → 每帧动作管线。"""
         if not self._yolo_ready:
             self._check_yolo_ready()
             return
         if self.base_xy is None or self.jpos is None:
+            return
+
+        if USE_AGENT:
+            self._agent_tick()
             return
 
         if self._instructions is None:
@@ -257,6 +292,76 @@ class MaterialSortingClient(RosIoMixin, Node):
                 f"yaw={self.base_yaw:.2f} slide={self.slide_meas:.3f}"
                 f" lerr={lerr:.3f} rerr={rerr:.3f}")
             self._last_log_t = now
+
+    # ── agent 模式 (USE_AGENT=1): 本地终端指令驱动, 多轮循环 ────────────
+
+    def _agent_tick(self) -> None:
+        """agent 模式每帧: 中断检测 → 任务门控 → 序列驱动 → 中断监听。
+
+        多轮循环: IDLE(停车等待) → 终端指令渲染 → reload 执行 →
+        all_done 停车 → 回 IDLE 等待下一条指令。中断 → abort + 锁朝向。
+        """
+        ctrl = self._agent_controller
+
+        # 1. 中断请求 → 清空剩余任务 + 原地锁当前朝向 (稳住底盘) + 回 IDLE
+        if ctrl.interrupt_requested():
+            self._seq.abort()
+            self._hold_heading()
+            ctrl.notify_done()
+            print("[agent] 已中断: 剩余任务取消, 底盘稳住, 等待新指令", flush=True)
+            return
+
+        # 2. 新任务已渲染 → reload (读最新 state_sequence_agent.yaml) + 清缓存
+        if ctrl.task_pending():
+            try:
+                self._seq.reload()
+            except Exception as exc:  # 渲染层已预校验, 失败仅提示
+                print(f"[agent] 任务加载失败: {exc}", flush=True)
+                ctrl.notify_done()
+                return
+            self._targets.clear()
+            MaNip.perceive_reset(self)
+            self.pub.enable()
+            ctrl.notify_loaded()
+            print(f"[agent] 任务已加载: {len(self._seq.tasks)} 个", flush=True)
+            return
+
+        # 3. 序列驱动 (与状态机模式同构)
+        if self._seq.all_done:
+            # 全部完成/中断后: 原地停车 + 禁用发布, 等待下一条指令
+            self.nav.set_target(0.0, 0.0)
+            self.pub.disable()
+            MaNip.step_action(self)
+            # 执行完毕通知 controller 回 IDLE (幂等)
+            if ctrl.state == "running":
+                ctrl.notify_done()
+                print("[agent] 任务执行完毕, 等待下一条指令", flush=True)
+            return
+
+        if self._seq.trigger():
+            self._seq.enter_step()
+        self._seq.update()
+        if self._seq.step_done():
+            self._seq.next()
+            if self._seq.all_done:
+                print("task done — all tasks complete", flush=True)
+
+        # 4. 中断监听轮询 (pynput 全局键 / stdin 关键字), 非阻塞
+        ctrl.poll_interrupt()
+
+        MaNip.step_action(self)
+
+    def _hold_heading(self) -> None:
+        """中断后稳住底盘: 原地旋转锁定当前朝向 (rotate 到位后 lock_yaw)。
+
+        目标点取当前朝向前方 1m (世界系) → 期望 yaw ≈ 当前朝向,
+        旋转量接近 0, 到位即锁 yaw, 底盘不再漂移。
+        """
+        if self.base_xy is None:
+            return
+        fx = self.base_xy[0] + float(np.cos(self.base_yaw))
+        fy = self.base_xy[1] + float(np.sin(self.base_yaw))
+        MaNip.rotate(self, target=None, offset=(fx, fy))
 
 
 def main() -> None:

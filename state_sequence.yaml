@@ -21,7 +21,7 @@
 #
 # *表达式(control/pathfinding.py):
 #   指令:    target_body(i) / place_world(i) / place_type(i)
-#   场地:    endzone() / shelf(i) / table()
+#   场地:    endzone() / shelf(i) / table(a)
 #   动态:    targets(key) → 感知缓存查询
 #
 # *policy 步骤 (venv lerobot):
@@ -36,7 +36,7 @@
 
 # ── task0: 桌面箱 → 货架 ──────────────────────────────
 task0:
-    # find 
+    # find
   0:  {manip: perceive, target: 'target_body(0)', settle: 0.2}
   1:  {manip: move_forward, target: 'target_body(0)', offset: [0.00, -0.7]}
   2:  {manip: rotate, target: 'target_body(0)', offset: [0.0, 0.0]}
@@ -44,7 +44,7 @@ task0:
     # pick
   4:  {manip: move_arm, target: 'target_body(0)',
       raw_off: [ 0.06, 0.210, -0.04], raw_grip: 0.3,
-      raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both,}
+      raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both}
   5:  {manip: move_arm, target: 'target_body(0)',
       raw_off: [-0.07, 0.200, -0.04], raw_grip: 0.9,
       raw_rot: [pi/2.1, 0, pi/2+pi/2.1], side: both}
@@ -70,13 +70,13 @@ task0:
 # ── task1: 货架箱 → 桌侧 ──────────────────────────────
 task1:
     # find
-  0:  {manip: hoist, target: 'shelf(2)', offset_z: 0.3, head_pitch: 0.00}
+  0:  {manip: hoist, target: 'shelf(2)', offset_z: 0.2, head_pitch: 0.00}
   1:  {manip: perceive, target: 'target_body(1)'}
   2:  {manip: hoist, target: 'target_body(1)', offset_z: 0.06, head_pitch: 0.0}
   3:  {manip: perceive, target: 'target_body(1)'}
   4:  {manip: hoist, target: 'target_body(1)', offset_z: 0.06, head_pitch: 0.0}
   5:  {manip: perceive, target: 'target_body(1)', settle: 0.2}
-  6:  {manip: move_forward, target: 'shelf(2)', offset: [0.65, 0.0, 0.0]}
+  6:  {manip: move_forward, target: 'shelf(2)', offset: [0.65, 0.0]}
     # pick
   7:  {manip: move_arm, target: 'target_body(1)',
       raw_off: [ 0.06, 0.210, -0.02], raw_grip: 0.3,
@@ -148,7 +148,8 @@ task2:
   18: {manip: move_arm, target: 'place_world(2)',
       raw_off: [0.18, 0.020, 0.03], raw_grip: 1.0,
       raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: r}
-  19: {manip: arm_reset}
+  19: {manip: reverse, dist: 1.2}
+  20: {manip: arm_reset}
 # # ── task3: 返回结束区 ───────────────────────────────
 task3:
   0: {manip: rotate, target: endzone(), offset: [0.0, 0.0]}

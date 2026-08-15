@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>smolAgent 控制台</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">🤖 smolAgent 控制台</div>
+  <div class="hdr-right">
+    <span id="status-pill" class="pill idle">空闲</span>
+    <label class="auto">
+      <input type="checkbox" id="auto-toggle" checked>
+      自动执行
+    </label>
+    <span id="conn-pill" class="pill conn">连接中…</span>
+  </div>
+</header>
+
+<main>
+  <!-- 左栏: 任务输入 + 执行计划 -->
+  <section class="col left">
+    <div class="card">
+      <h2>任务输入</h2>
+      <textarea id="task-input" rows="3"
+        placeholder="例如: 把8号滚轮放到传送带上，然后把螺丝放入蓝色盒子"></textarea>
+      <div class="btn-row">
+        <button id="btn-submit" class="primary">▶ 提交</button>
+        <button id="btn-stop" class="danger" disabled>⏹ 停止</button>
+      </div>
+      <div class="paused-ctl hidden" id="paused-ctl">
+        <button id="btn-execute" class="primary">▶ 执行当前子任务</button>
+        <button id="btn-skip" class="warn">⏭ 跳过</button>
+      </div>
+      <p class="muted small">提示: 关闭「自动执行」后,每个子任务执行前都会暂停,由你决定执行或跳过。</p>
+    </div>
+    <div class="card grow">
+      <h2>执行计划 <span id="plan-progress" class="muted"></span></h2>
+      <ul id="plan-list" class="plan-list">
+        <li class="empty muted">提交任务后此处显示 LLM 拆解出的子任务计划</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 中栏: 实时画面 -->
+  <section class="col mid">
+    <div class="card video-card">
+      <h3>Agent View</h3>
+      <img id="vid-agent" alt="等待画面">
+    </div>
+    <div class="card video-card">
+      <h3>Side View</h3>
+      <img id="vid-side" alt="等待画面">
+    </div>
+  </section>
+
+  <!-- 右栏: 日志 + 诊断 -->
+  <section class="col right">
+    <div class="card">
+      <h2>日志 <button id="btn-clear-log" class="mini">清空</button></h2>
+      <pre id="log-pane"></pre>
+    </div>
+    <div class="card grow">
+      <h2>诊断 (diag)</h2>
+      <div id="diag-pane" class="muted small">暂无诊断记录</div>
+    </div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

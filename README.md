@@ -3,6 +3,9 @@
 > 状态机完全由 `state_sequence.yaml` 驱动 (每步 = 一次 manipulation 函数调用),
 > 操控 API 对齐 DISCOVERSE 仿真框架的 `manipulation_utils.py` (pick_to_shelf 风格)。
 > 旧状态机 (State 枚举 / 转移表 / task_planner) 与 `task_params.yaml` 已删除。
+>
+> 可选 **agent 模式** (`USE_AGENT=1`): 客户端本地终端输入中文指令 → LLM 规划 →
+> 模板渲染 → 状态机执行 (详见 [agent/README.md](./agent/README.md))。
 
 ## 0. 安装
 
@@ -30,7 +33,16 @@ client/baseline/
 │   └── io.py              #   RosIoMixin: 订阅注册 + 消息回调
 │
 ├── core/                  # ── 基础层 ──
-│   └── constants.py       #   全局常量 + 19 维控制向量索引
+│   └── constants.py       #   全局常量 + 19 维控制向量索引 (含 USE_AGENT 开关)
+│
+├── agent/                 # ── agent 模式 (USE_AGENT=1) ──
+│   ├── config.yaml        #   LLM/模板/中断配置 (含 API Key, gitignore)
+│   ├── llm.py             #   LLM 客户端 (langchain, OpenAI 兼容)
+│   ├── planner.py         #   LLM 规划: 指令 → 模板 + 参数 (强校验)
+│   ├── renderer.py        #   模板渲染: 占位符替换 → state_sequence_agent.yaml
+│   ├── controller.py      #   输入/中断线程 (多轮循环)
+│   ├── task/              #   taskA~F.yaml 模板 (带 <> 占位符)
+│   └── README.md          # ★ 完整说明文档
 │
 ├── control/               # ── 运动控制层 ──
 │   ├── manipulation.py    # ★ 高层操控 API (move_arm/hoist/rotate/...)
@@ -165,6 +177,27 @@ cd client && bash docker_client_v2.sh         # 状态机 + SmolVLA (v2 镜像, 
 `client/logs` (可写), 并通过 `PYTHONPATH` 提供 `/workspace/baseline` (包根) +
 `yolo` + `discoverse`, 无需其他配置。
 
+> docker_client.sh 已切换 v3 镜像 (含 agent 依赖 langchain/pynput) 并将挂载
+> 放宽为可写 (agent 模式渲染 `state_sequence_agent.yaml` 需要)。
+
+## 4.1 agent 模式 (USE_AGENT=1)
+
+在 `core/constants.py` 设 `USE_AGENT = True` 后, 机器人**不再接收 server 指令**,
+改由客户端终端输入中文指令驱动 (多轮循环):
+
+```
+终端输入 "把桌面的粉色盒子放到货架第4层"
+  → LLM 规划: {"tasks": [{"template": "taskA",
+     "params": {"target_body": "box_pink", "level": 3}}]}
+  → 渲染 taskA 模板 → 原子写 state_sequence_agent.yaml (SEQUENCE 条件路由)
+  → SequenceRunner.reload() → 状态机执行 → 完成后等待下一条指令
+```
+
+- 指令来源唯一: 客户端 stdin; `USE_AGENT=1` 时不订阅 `/material/instruction`
+- 任务执行期间可按 ESC (pynput 全局键) 或输入 `stop` 中断:
+  剩余任务取消 + 底盘锁当前朝向稳住, 等待新指令
+- 详细文档: [agent/README.md](./agent/README.md)
+
 ## 5. SmolVLA 策略推理
 
 `manip: smolvla` 步骤用学习型策略代替手写 move_arm 序列完成抓取。
@@ -246,19 +279,20 @@ cd Program && docker build -f client/Dockerfile.v2 -t material_sorting:offline-c
 ## 7. 开发检查 (零依赖)
 
 ```bash
-make check    # compileall + unittest (260 例) + 可选 ruff/mypy
+make check    # compileall + unittest (348 例) + 可选 ruff/mypy
 make test     # pytest (有) / unittest (无, 默认)
 make lint     # ruff, 缺失自动跳过
 make type     # mypy, 缺失自动跳过
+make agent-deps   # 安装 agent 依赖 (langchain 全家 + pynput)
+make test-docker  # docker v3 容器内测试 (IMAGE 变量可指定镜像)
 ```
 
 测试不依赖 rclpy / lerobot (推理模块通过注入 fake 子进程桩测试), conda 或
 docker 环境均可运行:
 
 ```bash
-conda activate discoverse && make check
-docker run --rm -v $PWD:/ws material_sorting:offline-client \
-  bash -c 'cd /ws && python3 -m unittest discover -s tests -t .'
+conda activate discoverse && make test
+make test-docker   # 默认 material_sorting:offline-client_v3 (含 agent 依赖)
 ```
 
 ## 8. IK 选型说明 (阶段 0 实验结论)
@@ -312,6 +346,9 @@ task0 step4 smolvla                          # 步骤进入 (与 yaml 键对齐)
 | smolvla 推理卡满 timeout | 放宽 `infer.yaml` 的 `converge_tol` / 减小 `converge_min`, 或调 `n_action_steps` |
 | 推理子进程报错 (协议乱码) | 子进程 stdout 只走 JSON 协议; 排查日志看 `info.log` 中 `[smolvla-proc]` 行 |
 | 测试报 perception 导入错误 | 已由 `tests/__init__.py` 的路径引导防护 |
+| agent 模式 LLM 返回 404 | 模型不存在或 API Key 无权限 (微调模型需对应工作空间 Key), 见 [agent/README.md](./agent/README.md) |
+| agent 模式无输入提示 | `USE_AGENT` 需在 `core/constants.py` 设为 `True` 后重启 |
+| agent 模式容器内中断键无效 | 无 X11 时自动降级终端输入 `stop`; 全局按键需 X 透传 (docker_client.sh 已处理) |
 
 ## 11. 采集 / 训练 / 推理测试流程 (example/)
 

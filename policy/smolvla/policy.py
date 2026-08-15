@@ -31,6 +31,7 @@ from core.constants import (
     IDX_GRIP_R,
     IDX_LEFT_ARM,
     IDX_RIGHT_ARM,
+    PRELOAD_POLICY,
 )
 
 DEFAULT_CFG_PATH = "policy/smolvla/infer.yaml"
@@ -47,6 +48,17 @@ def _resolve_ckpt(ckpt: str) -> str:
     p = os.path.abspath(ckpt)
     sub = os.path.join(p, "pretrained_model")
     return sub if os.path.isdir(sub) else p
+
+
+def _fmt_ckpt(path: str) -> str:
+    """日志用短路径: 截取 ckpt/ 起, 去掉 pretrained_model 尾缀。"""
+    s = str(path)
+    idx = s.rfind("ckpt/")
+    if idx >= 0:
+        s = s[idx:]
+    if s.endswith("/pretrained_model"):
+        s = s[:-len("/pretrained_model")]
+    return s
 
 
 def _crop_center(img: np.ndarray, h: int = 480, w: int = 480) -> np.ndarray:
@@ -119,6 +131,23 @@ class SmolVLAProc:
             except Exception:
                 pass
 
+    def kill(self) -> None:
+        """强制终止 (不等待)。"""
+        if self._proc.poll() is None:
+            try:
+                self._proc.kill()
+            except Exception:
+                pass
+        for stream in (self._stdin, self._stdout):
+            try:
+                stream.close()
+            except Exception:
+                pass
+
+    def poll(self) -> Optional[int]:
+        """子进程退出码 (None=存活)。"""
+        return self._proc.poll()
+
 
 class SmolVLARunner:
     """子进程调度 + 三路图像订阅 + 异步动作队列。
@@ -169,6 +198,15 @@ class SmolVLARunner:
         self._lock = threading.Lock()    # 保护共享状态 (异步推理)
         self._wake = threading.Event()   # 队空时唤醒推理线程
         self._infer_thread: Optional[threading.Thread] = None
+        # 异步预加载: 后台子进程加载下一个 ckpt, start 时无缝切换
+        self._preload_lock = threading.Lock()
+        self._preload_proc: Optional[SmolVLAProc] = None  # 加载中 (worker 持有)
+        self._preload_target: Optional[str] = None
+        self._preload_cfg: Optional[str] = None
+        self._preload_params: dict = {}
+        self._preloaded_proc: Optional[SmolVLAProc] = None  # 已就绪
+        self._preloaded_ckpt: Optional[str] = None
+        self._preloaded_cfg: Optional[str] = None
 
     # ── 生命周期 ──────────────────────────────────────────────────────
 
@@ -211,14 +249,17 @@ class SmolVLARunner:
 
         try:
             self._ensure_subs()
-            if self._proc is None or (self._proc_owned
-                                      and self._ckpt != ckpt):
-                self._close_proc()
-                self._proc = SmolVLAProc()
-                self._ckpt = ckpt
-                resp = self._proc.recv()     # {"status": "ready"}
-                if resp.get("status") != "ready":
-                    raise RuntimeError(f"proc init: {resp}")
+            # 预加载就绪则无缝切换; 否则取消同目标加载, 走同步 spawn
+            if not self._take_preloaded(ckpt, cfg_path):
+                self._cancel_preload_if(ckpt)
+                if self._proc is None or (self._proc_owned
+                                          and self._ckpt != ckpt):
+                    self._close_proc()
+                    self._proc = SmolVLAProc()
+                    self._ckpt = ckpt
+                    resp = self._proc.recv()     # {"status": "ready"}
+                    if resp.get("status") != "ready":
+                        raise RuntimeError(f"proc init: {resp}")
             self._proc.send({
                 "cmd": "start", "ckpt": ckpt, "task": self._task,
                 "vlm_path": str(cfg.get("vlm_path", "")),
@@ -230,7 +271,7 @@ class SmolVLARunner:
             resp = self._proc.recv()
             if resp.get("status") != "loaded":
                 raise RuntimeError(f"proc load: {resp}")
-            _tlog(f"[smolvla] loaded ckpt={ckpt} task='{self._task}'")
+            _tlog(f"[smolvla] loaded ckpt={_fmt_ckpt(ckpt)} task='{self._task}'")
         except Exception as exc:
             self._state = "failed"
             self._err = str(exc)
@@ -252,11 +293,11 @@ class SmolVLARunner:
         _plog(f"start task='{self._task}' "
               f"n_action_steps={self._n_action_steps} "
               f"prefetch_level={self._prefetch_level} "
-              f"img={self._img_w}x{self._img_h} ckpt={ckpt}")
+              f"img={self._img_w}x{self._img_h} ckpt={_fmt_ckpt(ckpt)}")
         self._infer_thread = threading.Thread(
             target=self._infer_loop, daemon=True, name="smolvla-infer")
         self._infer_thread.start()
-        _log(f"[smolvla] running ckpt={ckpt}")
+        _log(f"[smolvla] running ckpt={_fmt_ckpt(ckpt)}")
 
     def stop(self) -> None:
         """停推理: 清队列/收敛状态, 停推理线程, 恢复底盘保持/速度。"""
@@ -276,9 +317,22 @@ class SmolVLARunner:
                 pub.set_ratio_interp(False)
 
     def close(self) -> None:
-        """完全释放: 停推理 + 终止子进程。"""
+        """完全释放: 停推理 + 终止子进程 + 清理预加载进程。"""
         self.stop()
         self._close_proc()
+        with self._preload_lock:
+            self._preload_target = None
+            procs = [p for p in (self._preload_proc,
+                                 self._preloaded_proc) if p is not None]
+            self._preload_proc = None
+            self._preloaded_proc = None
+            self._preloaded_ckpt = None
+            self._preloaded_cfg = None
+        for p in procs:
+            try:
+                p.kill()
+            except Exception:
+                pass
 
     def _close_proc(self) -> None:
         if self._proc is not None:
@@ -292,6 +346,138 @@ class SmolVLARunner:
         if t is not None and t.is_alive():
             t.join(timeout=2.0)
         self._infer_thread = None
+
+    # ── 异步预加载 (双缓冲子进程) ─────────────────────────────────────
+
+    def preload(self, ckpt: str, task: str = "",
+                cfg_path: Optional[str] = None) -> None:
+        """异步预加载下一个 ckpt (后台子进程, 不阻塞主循环)。
+
+        task 一并预传 (进入步骤时 start 更新 task, 同 ckpt 不重载模型)。
+        幂等: 已加载/已就绪/加载中 → 跳过; 失败仅记日志, start() 回退
+        同步加载。
+        """
+        if not PRELOAD_POLICY:
+            return
+        try:
+            cfg = self._load_cfg(cfg_path)
+            target = _resolve_ckpt(ckpt or str(cfg.get("ckpt", "")))
+        except Exception:
+            return
+        with self._preload_lock:
+            if (target == self._ckpt or target == self._preloaded_ckpt
+                    or self._preload_target is not None):
+                return
+            self._preload_target = target
+            self._preload_cfg = cfg_path
+            self._preload_params = {
+                "device": str(cfg.get("device", "cuda")),
+                "task": task or str(cfg.get("task", "")),
+                "vlm_path": str(cfg.get("vlm_path", "")),
+                "n_cams": len([int(c) for c in cfg.get("cam_ids", [0, 1, 2])]),
+                "img_h": int(cfg.get("image_h", 480)),
+                "img_w": int(cfg.get("image_w", 480)),
+                "n_action_steps": int(cfg.get("n_action_steps", 30)),
+            }
+        threading.Thread(target=self._preload_worker, daemon=True,
+                         name="smolvla-preload").start()
+        _tlog(f"[smolvla] preload 开始 ckpt={_fmt_ckpt(target)}")
+
+    def _preload_worker(self) -> None:
+        """后台加载: spawn 子进程 + 握手 → loaded 就绪 (失败静默)。"""
+        with self._preload_lock:
+            ckpt = self._preload_target
+            cfg_path = self._preload_cfg
+            params = dict(self._preload_params)
+        proc = SmolVLAProc()
+        try:
+            with self._preload_lock:
+                if self._preload_target != ckpt:   # 已取消
+                    proc.kill()
+                    return
+                self._preload_proc = proc
+            resp = proc.recv()
+            if resp.get("status") != "ready":
+                raise RuntimeError(f"proc init: {resp}")
+            proc.send({
+                "cmd": "start", "ckpt": ckpt, "task": params["task"],
+                "vlm_path": params["vlm_path"], "device": params["device"],
+                "n_cams": params["n_cams"],
+                "img_h": params["img_h"], "img_w": params["img_w"],
+                "n_action_steps": params["n_action_steps"],
+            })
+            resp = proc.recv()
+            if resp.get("status") != "loaded":
+                raise RuntimeError(f"proc load: {resp}")
+            with self._preload_lock:
+                if self._preload_target != ckpt:   # 已取消
+                    proc.kill()
+                    return
+                old = self._preloaded_proc
+                if old is not None and old is not proc:
+                    old.kill()          # 只保留最新就绪预加载
+                self._preloaded_proc = proc
+                self._preloaded_ckpt = ckpt
+                self._preloaded_cfg = cfg_path
+                self._preload_proc = None
+                self._preload_target = None
+            _tlog(f"[smolvla] preload 完成 ckpt={_fmt_ckpt(ckpt)}")
+        except Exception as exc:
+            _tlog(f"[WARN] smolvla preload 失败: {exc}")
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            with self._preload_lock:
+                if self._preload_proc is proc:
+                    self._preload_proc = None
+                if self._preload_target == ckpt:
+                    self._preload_target = None
+
+    def _take_preloaded(self, ckpt: str, cfg_path: Optional[str]) -> bool:
+        """采用已就绪预加载进程 (无缝切换)。成功返回 True。
+
+        采用前查 poll 存活: 等待期间死亡 → 丢弃回退同步加载。
+        """
+        with self._preload_lock:
+            if (self._preloaded_proc is not None
+                    and self._preloaded_proc.poll() is not None):
+                _tlog("[WARN] smolvla preloaded proc died, fallback to sync")
+                self._preloaded_proc = None
+                self._preloaded_ckpt = None
+                self._preloaded_cfg = None
+            if (self._preloaded_proc is not None
+                    and self._preloaded_ckpt == ckpt
+                    and self._preloaded_cfg == cfg_path):
+                proc = self._preloaded_proc
+                self._preloaded_proc = None
+                self._preloaded_ckpt = None
+                self._preloaded_cfg = None
+            else:
+                proc = None
+        if proc is None:
+            return False
+        if self._proc is not None and self._proc is not proc:
+            self._proc.close()          # 旧进程空闲秒退
+        self._proc = proc
+        self._proc_owned = True
+        self._ckpt = ckpt
+        _tlog(f"[smolvla] use preloaded ckpt={_fmt_ckpt(ckpt)}")
+        return True
+
+    def _cancel_preload_if(self, ckpt: str) -> None:
+        """取消进行中的同目标预加载 (避免双份同权重同时加载)。"""
+        with self._preload_lock:
+            if self._preload_target != ckpt:
+                return
+            self._preload_target = None
+            proc = self._preload_proc
+            self._preload_proc = None
+        if proc is not None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
     # ── 推理线程 ──────────────────────────────────────────────────────
 

@@ -16,6 +16,7 @@ from std_msgs.msg import Int32, String
 from vision_msgs.msg import Detection3DArray
 
 import control.manipulation as MaNip
+from core.constants import USE_AGENT
 
 
 class RosIoMixin:
@@ -34,8 +35,10 @@ class RosIoMixin:
             Detection3DArray, "/material/detections", self._on_detection, 10)
         self.create_subscription(
             String, "/material/detect_ready", self._on_detect_ready, 10)
-        self.create_subscription(
-            String, "/material/instruction", self._on_instruction, 5)
+        if not USE_AGENT:
+            # agent 模式: 指令来自客户端终端输入, 不订阅 server 指令
+            self.create_subscription(
+                String, "/material/instruction", self._on_instruction, 5)
         self.create_subscription(
             Int32, "/referee/score",
             lambda m: setattr(self, "_score", m.data), 10)

@@ -425,14 +425,20 @@ class FakeSmolVLARunner:
 
     def __init__(self, robot):
         self.robot = robot
-        self.calls = []            # start / tick / stop / done
+        self.calls = []            # start / tick / stop / done / preload
         self.done_ret = False
         self.last_kwargs = None
+        self.preload_kwargs = None
 
     def start(self, ckpt="", task="", cfg_path=None):
         self.calls.append("start")
         self.last_kwargs = {"ckpt": ckpt, "task": task,
                             "cfg_path": cfg_path}
+
+    def preload(self, ckpt="", task="", cfg_path=None):
+        self.calls.append("preload")
+        self.preload_kwargs = {"ckpt": ckpt, "task": task,
+                               "cfg_path": cfg_path}
 
     def tick(self):
         self.calls.append("tick")
@@ -484,7 +490,8 @@ class TestSmolvlaStep(unittest.TestCase):
         seq.enter_step()
         runner = seq._smolvla_runner_inst
         self.assertIsInstance(runner, FakeSmolVLARunner)
-        self.assertEqual(runner.calls, ["start"])
+        # __init__ 已异步预加载 (preload 先于 start)
+        self.assertEqual(runner.calls, ["preload", "start"])
         self.assertEqual(runner.last_kwargs["ckpt"],
                          "ckpt/smolvla_arm/checkpoints/last")
         self.assertEqual(runner.last_kwargs["task"],
@@ -497,7 +504,8 @@ class TestSmolvlaStep(unittest.TestCase):
         self.assertTrue(seq.trigger())
         seq.enter_step()
         seq.update()
-        self.assertEqual(seq._smolvla_runner_inst.calls, ["start", "tick"])
+        self.assertEqual(seq._smolvla_runner_inst.calls,
+                         ["preload", "start", "tick"])
         self.assertFalse(seq.step_done())
         seq._smolvla_runner_inst.done_ret = True
         self.assertTrue(seq.step_done())
@@ -535,13 +543,18 @@ class FakeACTRunner:
 
     def __init__(self, robot):
         self.robot = robot
-        self.calls = []            # start / tick / stop / done
+        self.calls = []            # start / tick / stop / done / preload
         self.done_ret = False
         self.last_kwargs = None
+        self.preload_kwargs = None
 
     def start(self, ckpt="", cfg_path=None):
         self.calls.append("start")
         self.last_kwargs = {"ckpt": ckpt, "cfg_path": cfg_path}
+
+    def preload(self, ckpt="", cfg_path=None):
+        self.calls.append("preload")
+        self.preload_kwargs = {"ckpt": ckpt, "cfg_path": cfg_path}
 
     def tick(self):
         self.calls.append("tick")
@@ -593,7 +606,8 @@ class TestActStep(unittest.TestCase):
         seq.enter_step()
         runner = seq._act_runner_inst
         self.assertIsInstance(runner, FakeACTRunner)
-        self.assertEqual(runner.calls, ["start"])
+        # __init__ 已异步预加载 (preload 先于 start)
+        self.assertEqual(runner.calls, ["preload", "start"])
         self.assertEqual(runner.last_kwargs["ckpt"],
                          "ckpt/act_pick/checkpoints/last")
         self.assertEqual(runner.last_kwargs["cfg_path"], None)
@@ -605,7 +619,8 @@ class TestActStep(unittest.TestCase):
         self.assertTrue(seq.trigger())
         seq.enter_step()
         seq.update()
-        self.assertEqual(seq._act_runner_inst.calls, ["start", "tick"])
+        self.assertEqual(seq._act_runner_inst.calls,
+                         ["preload", "start", "tick"])
         self.assertFalse(seq.step_done())
         seq._act_runner_inst.done_ret = True
         self.assertTrue(seq.step_done())
@@ -630,6 +645,194 @@ class TestActStep(unittest.TestCase):
         self.assertFalse(seq.step_done())    # 未超时
         seq.current.t0 = time.monotonic() - 91.0
         self.assertTrue(seq.step_done())     # 超时强推
+
+
+#: 多 act 步骤序列 (pick → lower → put; task1 复用 pick)
+ACT_TWO_YAML = """
+task0:
+  0: {manip: act, ckpt: ckpt/act_pick/checkpoints/last, timeout: 90}
+  1: {manip: lower}
+  2: {manip: act, ckpt: ckpt/act_put/checkpoints/last, timeout: 90}
+
+task1:
+  0: {manip: act, ckpt: ckpt/act_pick/checkpoints/last, timeout: 90}
+"""
+
+
+class TestPolicyPreload(unittest.TestCase):
+    """policy 权重异步预加载 (sequence 调度层)。"""
+
+    def _act_seq(self, yaml_text=ACT_TWO_YAML):
+        from unittest import mock
+
+        patcher = mock.patch("policy.act.policy.ACTRunner", FakeACTRunner)
+        patcher.start()
+        seq, robot, path = make_runner(yaml_text=yaml_text)
+        return seq, path, patcher
+
+    def _smolvla_seq(self, yaml_text):
+        from unittest import mock
+
+        patcher = mock.patch("policy.smolvla.policy.SmolVLARunner",
+                             FakeSmolVLARunner)
+        patcher.start()
+        seq, robot, path = make_runner(yaml_text=yaml_text)
+        return seq, path, patcher
+
+    def test_init_preloads_first_policy(self):
+        """序列加载即预加载第一个 policy 步骤权重。"""
+        seq, path, patcher = self._act_seq()
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        self.addCleanup(patcher.stop)
+        runner = seq._act_runner_inst
+        self.assertIsNotNone(runner)
+        self.assertEqual(runner.preload_kwargs["ckpt"],
+                         "ckpt/act_pick/checkpoints/last")
+
+    def test_next_preloads_next_ckpt(self):
+        """离开 act 步骤后预加载下一个不同 ckpt (前一个用完即加载)。"""
+        seq, path, patcher = self._act_seq()
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        self.addCleanup(patcher.stop)
+        # step0 act(pick) 离开 → 跳过中间 lower → 预加载 step2 act(put)
+        seq.task_idx = 0
+        seq.step_idx = 0
+        seq.next()
+        self.assertEqual(seq._act_runner_inst.preload_kwargs["ckpt"],
+                         "ckpt/act_put/checkpoints/last")
+
+    def test_next_task_boundary_preloads(self):
+        """任务末尾离开 → 在下一任务中找 policy 步骤预加载。"""
+        seq, path, patcher = self._act_seq()
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        self.addCleanup(patcher.stop)
+        # 推进到 task0 step2 (act put) 离开 → task1 step0 (act pick)
+        seq.task_idx = 0
+        seq.step_idx = 2
+        seq.next()
+        self.assertEqual(seq.task_idx, 1)
+        self.assertEqual(seq._act_runner_inst.preload_kwargs["ckpt"],
+                         "ckpt/act_pick/checkpoints/last")
+
+    def test_no_policy_remaining_skips(self):
+        """后续无 policy 步骤 → 不创建 runner / 不触发。"""
+        seq, _, path = make_runner()          # MINI_YAML 无 policy 步骤
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        self.assertFalse(hasattr(seq, "_act_runner_inst"))
+        self.assertFalse(hasattr(seq, "_smolvla_runner_inst"))
+        seq.next()
+        self.assertFalse(hasattr(seq, "_act_runner_inst"))
+        self.assertFalse(hasattr(seq, "_smolvla_runner_inst"))
+
+    def test_preload_failure_does_not_block(self):
+        """preload 抛异常 → next() 正常推进 (不影响状态机)。"""
+        from unittest import mock
+
+        class BadPreloadRunner(FakeACTRunner):
+            def preload(self, ckpt="", cfg_path=None):
+                raise RuntimeError("preload boom")
+
+        patcher = mock.patch("policy.act.policy.ACTRunner",
+                             BadPreloadRunner)
+        patcher.start()
+        seq, _, path = make_runner(yaml_text=ACT_TWO_YAML)
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        self.addCleanup(patcher.stop)
+        seq.task_idx = 0
+        seq.step_idx = 0
+        seq.next()                            # 不抛异常
+        self.assertEqual(seq.step_idx, 1)
+
+    def test_smolvla_preload_carries_task(self):
+        """smolvla 预加载携带语言指令 (进入步骤时直接复用)。"""
+        yaml_text = """
+task0:
+  0: {manip: smolvla, ckpt: ckpt/smolvla_arm/checkpoints/last,
+      task: "Pick up the box in front", timeout: 90}
+  1: {manip: smolvla, ckpt: ckpt/smolvla_arm/checkpoints/last,
+      task: "Put down the box in hand", timeout: 90}
+"""
+        seq, path, patcher = self._smolvla_seq(yaml_text)
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        self.addCleanup(patcher.stop)
+        runner = seq._smolvla_runner_inst
+        self.assertEqual(runner.preload_kwargs["ckpt"],
+                         "ckpt/smolvla_arm/checkpoints/last")
+        self.assertEqual(runner.preload_kwargs["task"],
+                         "Pick up the box in front")
+        # 同 ckpt 不同 task: sequence 仍触发 (runner 内部幂等去重)
+        seq.task_idx = 0
+        seq.step_idx = 0
+        seq.next()
+        self.assertEqual(
+            len([c for c in runner.calls if c == "preload"]), 2)
+        self.assertEqual(runner.preload_kwargs["task"],
+                         "Put down the box in hand")
+
+
+class TestReloadAbort(unittest.TestCase):
+    """SequenceRunner.reload / abort (agent 多轮任务 / 中断)。"""
+
+    def test_reload_same_path_resets(self):
+        """reload 重读同一文件 → 运行态重置 (task0/step0 重新开始)。"""
+        seq, robot, path = make_runner()
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        # 推进到 task1 step1
+        seq.task_idx = 1
+        seq.step_idx = 1
+        seq.reload()
+        self.assertEqual(seq.task_idx, 0)
+        self.assertEqual(seq.step_idx, 0)
+        self.assertTrue(seq.new_step)
+        self.assertEqual(len(seq.tasks), 2)
+        self.assertFalse(seq.all_done)
+
+    def test_reload_new_file(self):
+        """reload 换新文件 (agent 渲染覆盖写后重载)。"""
+        seq, robot, path = make_runner()
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        other_yaml = "task0:\n  0: {manip: raise_head_slide}\n"
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml",
+                                         delete=False) as fp:
+            fp.write(other_yaml)
+            other = fp.name
+        self.addCleanup(lambda: Path(other).unlink(missing_ok=True))
+        seq.task_idx = 1
+        seq.reload(other)
+        self.assertEqual(len(seq.tasks), 1)
+        self.assertEqual(seq.current.manip, "raise_head_slide")
+
+    def test_reload_bad_file_keeps_old(self):
+        """reload 坏文件 → 抛 ValueError 且原序列不变。"""
+        seq, robot, path = make_runner()
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml",
+                                         delete=False) as fp:
+            fp.write("task0:\n  0: {manip: fly_away}\n")   # 未知 manip
+            bad = fp.name
+        self.addCleanup(lambda: Path(bad).unlink(missing_ok=True))
+        seq.task_idx = 1
+        seq.step_idx = 1
+        with self.assertRaises(ValueError):
+            seq.reload(bad)
+        # 原序列与原运行态保留
+        self.assertEqual(len(seq.tasks), 2)
+        self.assertEqual(seq.task_idx, 1)
+        self.assertEqual(seq.step_idx, 1)
+
+    def test_abort_clears_tasks(self):
+        """abort → tasks 清空 → all_done=True (中断停下)。"""
+        seq, robot, path = make_runner()
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        seq.task_idx = 0
+        seq.step_idx = 0
+        seq.abort()
+        self.assertTrue(seq.all_done)
+        self.assertEqual(len(seq.tasks), 0)
+        # abort 后 reload 可恢复 (新任务)
+        seq.reload(path)
+        self.assertFalse(seq.all_done)
+        self.assertEqual(len(seq.tasks), 2)
 
 
 if __name__ == "__main__":

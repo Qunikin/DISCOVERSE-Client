@@ -1,0 +1,45 @@
+#*taskC  将白障顶部的 <粉/黄/棕>色盒子 搬运至 货架第<二/三/四>层 长方体障碍物左侧
+# <box_pink/box_yellow/box_brown> <1/2/3>  放侧用 shelf_left(x)
+task0:
+  0:  {manip: move_forward, target: 'table()', offset: [0.0, -0.770]}
+  1:  {manip: rotate, target: 'table()', offset: [0.0, 0.0]}
+  2:  {manip: hoist, target: 'table()', offset_z: 0.24, head_pitch: 0.00}
+    # find
+  3:  {manip: perceive, target: <target_body>, settle: 0.2}
+    # pick
+  4:  {manip: move_arm, target: <target_body>,
+      raw_off: [ 0.02, 0.155, -0.07], raw_grip: 0.3,
+      raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both}
+  5:  {manip: move_arm, target: <target_body>,
+      raw_off: [-0.06, 0.155, -0.07], raw_grip: 0.9,
+      raw_rot: [pi/2.1, 0, pi/2+pi/2.0], side: both}
+  6:  {manip: move_arm, target: <target_body>,
+      raw_off: [-0.06, 0.095, -0.07], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}
+  7:  {manip: move_arm, target: <target_body>,
+      raw_off: [ 0.02, 0.094, -0.06], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: both}
+  8:  {manip: hoist, target: 'table()', offset_z: 0.32, head_pitch: 0.0}
+    # transfer
+  9:  {manip: move_forward, target: <shelf_left(x)>, offset: [1.25, 0.03]}
+  10: {manip: rotate, target: <shelf_left(x)>, offset: [0.0, 0.00]}
+  11: {manip: hoist, target: <shelf_left(x)>, offset_z: 0.20, head_pitch: 0.0}
+  12: {manip: move_forward, target: <shelf_left(x)>, offset: [0.9, 0.03]}
+  13: {manip: rotate, target: <shelf_left(x)>, offset: [0.0, 0.00]}
+    # put
+  14: {manip: move_arm, target: <shelf_left(x)>,
+      raw_off: [0.19, 0.095, 0.03], raw_grip: 1.0,
+      raw_rot: [pi/2.2, 0, pi/2+pi/2.0], side: both}
+  15: {manip: move_arm, target: <shelf_left(x)>,
+      raw_off: [0.19, 0.125, 0.03], raw_grip: 1.0,
+      raw_rot: [pi/2.2, 0, pi/2+pi/2.0], side: both}
+  16: {manip: move_arm, target: <shelf_left(x)>,
+      raw_off: [0.32, 0.120, 0.03], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0],  side: both}
+  17: {manip: move_arm, target: <shelf_left(x)>,
+      raw_off: [0.32, 0.020, 0.03], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: r}
+  18: {manip: move_arm, target: <shelf_left(x)>,
+      raw_off: [0.18, 0.020, 0.03], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: r}
+  19: {manip: arm_reset}

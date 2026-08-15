@@ -26,8 +26,12 @@ class TestConstants(unittest.TestCase):
         self.assertEqual(Pf.START_XY, (-0.70, 0.55))
         self.assertEqual(Pf.SHELF_XY, (-2.63, 0.778))
         self.assertEqual(Pf.SHELF_BOARD_ZS, [0.498, 0.827, 1.156])
+        # 盒子半高 (mjcf: 盒中心 z = 支撑面 + 半高 0.095)
+        self.assertEqual(Pf.BOX_HALF_Z, 0.095)
         # TABLE 与 control/pathfinding.py 标定同步 (2026-08-06 真机标定更新)
         self.assertEqual(Pf.TABLE, (-0.54, 2.315, 0.834))
+        # 桌侧槽位 x 对齐服务端 TABLE_SIDE_X
+        self.assertEqual(Pf.TABLE_SIDE_X, {"left": -1.00, "right": -0.18})
 
     def test_body_color(self):
         self.assertEqual(Pf.BODY_COLOR["box_pink"], "pink")
@@ -92,18 +96,23 @@ class TestNoInstruction(unittest.TestCase):
         self.assertIsNone(Pf.place_type(self.robot, 2))
 
     def test_shelf_layers(self):
-        """shelf(i): z = 第 i 层板顶 (1 基), 越界回退第 1 层。"""
+        """shelf(i): z = 层板顶 + 盒子半高 (该层盒子中心), 1 基, 越界回退第 1 层。"""
         self.assertEqual(Pf.shelf(1), [Pf.SHELF_XY[0], Pf.SHELF_XY[1],
-                                       Pf.SHELF_BOARD_ZS[0]])
+                                       Pf.SHELF_BOARD_ZS[0] + Pf.BOX_HALF_Z])
         self.assertEqual(Pf.shelf(2), [Pf.SHELF_XY[0], Pf.SHELF_XY[1],
-                                       Pf.SHELF_BOARD_ZS[1]])
+                                       Pf.SHELF_BOARD_ZS[1] + Pf.BOX_HALF_Z])
         self.assertEqual(Pf.shelf(3), [Pf.SHELF_XY[0], Pf.SHELF_XY[1],
-                                       Pf.SHELF_BOARD_ZS[2]])
+                                       Pf.SHELF_BOARD_ZS[2] + Pf.BOX_HALF_Z])
         self.assertEqual(Pf.shelf(9), Pf.shelf(1))     # 越界回退
 
     def test_table(self):
-        """table(): 桌侧槽位 [x, y, z]。"""
+        """table(): 桌子中心; table(l/r): 左/右侧槽位。"""
         self.assertEqual(Pf.table(), list(Pf.TABLE))
+        self.assertEqual(Pf.table("l"), [-1.00, Pf.TABLE[1], Pf.TABLE[2]])
+        self.assertEqual(Pf.table("left"), Pf.table("l"))
+        self.assertEqual(Pf.table("r"), [-0.18, Pf.TABLE[1], Pf.TABLE[2]])
+        self.assertEqual(Pf.table("right"), Pf.table("r"))
+        self.assertEqual(Pf.table("xx"), list(Pf.TABLE))   # 未知回退中心
 
 
 class TestRegister(unittest.TestCase):
@@ -120,8 +129,13 @@ class TestRegister(unittest.TestCase):
         self.assertEqual(_resolve(robot, "endzone()"),
                          [Pf.ENDZONE_XY[0], Pf.ENDZONE_XY[1], 0.0])
         self.assertEqual(_resolve(robot, "shelf(2)"),
-                         [Pf.SHELF_XY[0], Pf.SHELF_XY[1], Pf.SHELF_BOARD_ZS[1]])
+                         [Pf.SHELF_XY[0], Pf.SHELF_XY[1],
+                          Pf.SHELF_BOARD_ZS[1] + Pf.BOX_HALF_Z])
         self.assertEqual(_resolve(robot, "table()"), list(Pf.TABLE))
+        self.assertEqual(_resolve(robot, "table('l')"),
+                         [Pf.TABLE_SIDE_X["left"], Pf.TABLE[1], Pf.TABLE[2]])
+        self.assertEqual(_resolve(robot, "table('r')"),
+                         [Pf.TABLE_SIDE_X["right"], Pf.TABLE[1], Pf.TABLE[2]])
 
     def test_targets_query(self):
         robot = FakeRobot(None)

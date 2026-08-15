@@ -131,10 +131,10 @@ class SimNode(MMK2TaskBase):
 
     def _init_tableside_box(self, rng):
         bx_hx = 0.12
-        left_x_min, left_x_max = -1.20, WB_X - WB_HX - bx_hx - 0.05
-        right_x_min, right_x_max = WB_X + WB_HX + bx_hx + 0.03, -0.10
+        left_x_min, left_x_max = -1.20, WB_X - WB_HX - bx_hx - 0.08
+        right_x_min, right_x_max = WB_X + WB_HX + bx_hx + 0.08, -0.10
         pos_x = rng.uniform(left_x_min, left_x_max) if rng.random() < 0.5 else rng.uniform(right_x_min, right_x_max)
-        pos_y = rng.uniform(2.00, 2.20)
+        pos_y = rng.uniform(2.10, 2.20)
         return pos_x, pos_y, TABLE_Z, [0.0, 0.0, 0.0], "TABLESIDE"
 
     def _init_tabletop_box(self, rng):
@@ -218,16 +218,15 @@ class SimNode(MMK2TaskBase):
         self.mj_data.qpos[5] = 0.0
         self.mj_data.qpos[6] = np.sin(half_yaw)
 
-    def _adjust_slide_and_head(self, box_z, arm_z_offset=0.04):
+    def _adjust_slide_and_head(self, box_z, arm_z_offset=0.06):
         """调整滑台和头部高度以对准盒子。
 
         arm_z_offset: 机械臂末端目标 z = box_z + offset.
-        采集脚本: shelf/tableside +0.04, tabletop +0.02.
+        采集脚本: 三种角色统一 +0.06, head_pitch 固定 -0.3.
         """
         head_yaw = 0.0
         self.mj_data.qpos[9] = 0.12
         self.mj_data.qpos[10] = head_yaw
-        self.mj_data.qpos[11] = -0.4
         mujoco.mj_forward(self.mj_model, self.mj_data)
 
         target_arm_z = box_z + arm_z_offset
@@ -238,9 +237,7 @@ class SimNode(MMK2TaskBase):
         slide_range = self.mj_model.joint("slide_joint").range
         slide_qpos = float(np.clip(target_slide, slide_range[0], slide_range[1]))
 
-        delta_height = cur_slide - target_slide
-        head_pitch = -0.4 + 0.15 * float(np.clip(delta_height / 0.5, -1.0, 1.0))
-        head_pitch = float(np.clip(head_pitch, -1.18, 0.16))
+        head_pitch = -0.3   # 与数据采集一致: 固定 -0.3
 
         self.mj_data.qpos[9] = slide_qpos
         self.mj_data.qpos[11] = head_pitch
@@ -269,12 +266,12 @@ class SimNode(MMK2TaskBase):
         SHELF_BOARD_ZS = [0.403, 0.732, 1.061]
         CANONICAL_LAYER_ZS = [bz + BOARD_THK + 0.095 for bz in SHELF_BOARD_ZS]
 
-        robot_x = SHELF_CENTER_X + 0.8
+        robot_x = SHELF_CENTER_X + 0.9   # 与采集脚本一致: 柜体前 0.9m
         robot_y = box_y
         yaw = np.pi
 
         self._set_robot_qpos(robot_x, robot_y, yaw)
-        self._adjust_slide_and_head(box_z)  # shelf: arm_z_offset=0.04 (default)
+        self._adjust_slide_and_head(box_z)  # shelf: arm_z_offset=0.06 (default)
         self._finalize_robot_state(robot_x, robot_y, yaw)
 
         closest_idx = int(np.argmin([abs(box_z - z) for z in CANONICAL_LAYER_ZS]))
@@ -286,19 +283,19 @@ class SimNode(MMK2TaskBase):
         yaw = np.pi / 2
 
         self._set_robot_qpos(robot_x, robot_y, yaw)
-        self._adjust_slide_and_head(box_z)  # tableside: arm_z_offset=0.04 (default)
+        self._adjust_slide_and_head(box_z)  # tableside: arm_z_offset=0.06 (default)
         self._finalize_robot_state(robot_x, robot_y, yaw)
 
         self._target_position = np.array([box_x, TABLESIDE_PUT_Y, TABLE_Z])
 
     def _place_robot_tabletop(self, box_x, box_y, box_z, target_name):
-        typical_dy = 0.685
-        robot_x = max(box_x, -0.50)
+        typical_dy = 0.785   # 与采集脚本一致
+        robot_x = box_x      # 与采集脚本一致: 完全跟随盒子 x, 不 clamp
         robot_y = box_y - typical_dy
         yaw = np.pi / 2
 
         self._set_robot_qpos(robot_x, robot_y, yaw)
-        self._adjust_slide_and_head(box_z, arm_z_offset=0.02)
+        self._adjust_slide_and_head(box_z)
         self._finalize_robot_state(robot_x, robot_y, yaw)
 
         self._target_position = np.array([box_x, box_y, box_z])

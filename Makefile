@@ -11,18 +11,22 @@
 #   make test         # pytest, 缺失则回退 python -m unittest
 #   make compile      # compileall 语法检查 (总是执行)
 #   make format       # ruff format (缺失则跳过)
-#   make test-docker  # docker 容器内跑单测 (挂载 :ro, 需 material_sorting:offline-client)
+#   make agent-deps   # 安装 agent 依赖 (langchain 全家 + pynput)
+#   make test-docker  # docker 容器内跑单测 (默认 v3 镜像)
 
+# 本地 conda discoverse 环境: make PYTHON=/home/qunikin/miniconda3/envs/discoverse/bin/python test
 PYTHON ?= python3
+# docker 测试镜像 (agent 依赖需 v3)
+IMAGE ?= material_sorting:offline-client_v3
 
-.PHONY: check lint type test compile format test-docker
+.PHONY: check lint type test compile format agent-deps test-docker
 
 check: compile lint type test
 	@echo "✔ make check 全部通过"
 
 compile:
 	$(PYTHON) -m compileall -q client.py robot.py perception.py ros core control \
-		discoverse tests yolo policy
+		discoverse tests yolo policy agent
 	@echo "✔ compileall 语法检查通过"
 
 lint:
@@ -53,16 +57,22 @@ format:
 		echo "⚠ ruff 未安装, 跳过 format (安装: pip install ruff)"; \
 	fi
 
+# ── agent 依赖 (LLM 规划 + 全局中断键) ───────────────────────────────
+# 与 pyproject.toml [agent] extra + lidar(pynput) 对齐; v3 镜像已内置。
+agent-deps:
+	$(PYTHON) -m pip install -e ".[agent]" "pynput>=1.7.0"
+	@echo "✔ agent 依赖安装完成"
+
 # ── docker 容器内测试 (挂载 :ro, 与部署一致) ─────────────────────────
-# 需要镜像 material_sorting:offline-client (同 docker_client.sh);
-# PYTHONDONTWRITEBYTECODE=1: 挂载 :ro 时禁止写 pyc
+# 默认镜像 material_sorting:offline-client_v3 (含 agent 依赖);
+# 可用 make test-docker IMAGE=material_sorting:offline-client 指定旧镜像。
 test-docker:
-	@docker image inspect material_sorting:offline-client >/dev/null 2>&1 || \
-		(echo "⚠ 镜像 material_sorting:offline-client 不存在, 跳过" && exit 0)
+	@docker image inspect $(IMAGE) >/dev/null 2>&1 || \
+		(echo "⚠ 镜像 $(IMAGE) 不存在, 跳过" && exit 0)
 	docker run --rm --network host --name material_sorting_test \
 		-v $(CURDIR):/workspace/baseline:ro \
 		-e PYTHONDONTWRITEBYTECODE=1 \
-		material_sorting:offline-client \
+		$(IMAGE) \
 		bash -c 'cd /workspace/baseline && \
 			python3 -m unittest discover -s tests -t . && \
 			echo "✔ docker 内测试通过"'

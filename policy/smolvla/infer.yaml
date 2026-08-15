@@ -23,9 +23,9 @@ image_h: 480
 image_w: 480
 
 # 完成判定 (动作收敛): 执行末端连续收敛 → 完成
-converge_tol: 0.15            # 执行末端动作差阈值 (rad)
-converge_min: 2               # 连续收敛次数
-min_exec_time: 2.0            # 最少执行时长 (s, 防初始误判)
-max_exec_time: 10.0           # 最长执行时长 (s, 兜底推进)
+converge_tol: 0.12            # 执行末端动作差阈值 (rad)
+converge_min: 6               # 连续收敛次数
+min_exec_time: 1.5            # 最少执行时长 (s, 防初始误判)
+max_exec_time: 20.0           # 最长执行时长 (s, 兜底推进)
 
 img_wait_timeout: 2.0         # 首轮推理前等三路图像就绪 (s)

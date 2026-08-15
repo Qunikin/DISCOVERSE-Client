@@ -185,6 +185,21 @@ rdt_full = [
     "material-sorting-client[visualization]",
 ]
 
+# LangChain 智能体编排 (多任务解析/规划/调度)
+agent = [
+    "langchain>=1.0.0",
+    "langchain-core>=1.0.0",
+    "langchain-openai>=1.0.0",
+    "langgraph>=1.0.0",
+    "pynput>=1.7.0",
+]
+
+# Web UI 可视化控制台 (FastAPI + WebSocket 事件/视频帧广播)
+webui = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
+
 # 硬件集成相关依赖组合
 hardware = [
     "material-sorting-client[realsense]",
@@ -203,6 +218,8 @@ full = [
     "material-sorting-client[ros]",
     "material-sorting-client[randomain]",
     "material-sorting-client[visualization]",
+    "material-sorting-client[agent]",
+    "material-sorting-client[webui]",
 ]
 
 [project.urls]

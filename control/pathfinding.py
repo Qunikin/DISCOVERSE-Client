@@ -22,9 +22,15 @@ ENDZONE_XY = START_XY
 SHELF_XY = (-2.63, 0.778)
 #: 层板顶面 z (client 真机标定值; 1 基索引, shelf(i) 用)
 SHELF_BOARD_ZS = [0.498, 0.827, 1.156]
+#: 盒子半高 (mjcf: 盒中心 z = 支撑面 + 半高 0.095)
+BOX_HALF_Z = 0.095
+#: 货架层上左/右槽位 y 偏移 (相对层中心; 机器人面向货架时 左=-Y 右=+Y)
+SHELF_SIDE_DY = 0.24
 
-#: 桌侧槽位 [x, y, z] (固定布局: 白障左侧, z = 桌面高度)
+#: 桌子中心 [x, y, z] (白正方体位置; z = 桌面高度)
 TABLE = (-0.54, 2.315, 0.834)
+#: 桌侧彩色盒槽位 x 
+TABLE_SIDE_X = {"left": -1.00, "right": -0.18}
 
 #: body 名 → 颜色 (perceive 自动推导用)
 BODY_COLOR = {"box_pink": "pink", "box_brown": "brown", "box_yellow": "yellow"}
@@ -40,14 +46,30 @@ def endzone() -> list:
 
 
 def shelf(i: int = 1) -> list:
-    """货架中心 [x, y, z]: z = 第 i 层板顶 (1 基, 越界回退第 1 层)。"""
+    """货架层中心 [x, y, z]: z = 第 i 层层板顶面 + 盒子半高 (该层盒子的中心高度;
+    1 基索引, 越界回退第 1 层)。"""
     idx = (int(i) - 1) if 1 <= int(i) <= len(SHELF_BOARD_ZS) else 0
-    return [SHELF_XY[0], SHELF_XY[1], float(SHELF_BOARD_ZS[idx])]
+    return [SHELF_XY[0], SHELF_XY[1], float(SHELF_BOARD_ZS[idx]) + BOX_HALF_Z]
 
 
-def table() -> list:
-    """桌侧槽位 [x, y, z] (桌面高度)。"""
-    return list(TABLE)
+def shelf_left(i: int = 1) -> list:
+    """货架第 i 层左侧槽位 [x, y, z]: y = 层中心 - SHELF_SIDE_DY。
+    (机器人面向货架时的左侧; 等价 shelf(i)+[0,-SHELF_SIDE_DY,0])。"""
+    pos = shelf(i)
+    return [pos[0], pos[1] - SHELF_SIDE_DY, pos[2]]
+
+
+def table(side: Optional[str] = None) -> list:
+    """桌子中心/桌侧槽位 [x, y, z]。
+    side=None: 桌子中心;side='l'/'left': 左侧槽位;side='r'/'right': 右侧槽位。
+    未知 side 回退桌子中心。
+    """
+    x = TABLE[0]
+    if side is not None:
+        key = str(side).lower()
+        key = {"l": "left", "r": "right"}.get(key, key)
+        x = TABLE_SIDE_X.get(key, TABLE[0])
+    return [x, TABLE[1], TABLE[2]]
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -105,6 +127,7 @@ def register(robot) -> None:
 
     MaNip.register_eval_func("endzone", endzone)
     MaNip.register_eval_func("shelf", shelf)
+    MaNip.register_eval_func("shelf_left", shelf_left)
     MaNip.register_eval_func("table", table)
     MaNip.register_eval_func("target_body", lambda i: target_body(robot, int(i)))
     MaNip.register_eval_func("place_world", lambda i: place_world(robot, int(i)))
@@ -120,6 +143,7 @@ __all__ = [
     "register",
     "endzone",
     "shelf",
+    "shelf_left",
     "table",
     "target_body",
     "place_world",
@@ -129,5 +153,7 @@ __all__ = [
     "START_XY",
     "SHELF_XY",
     "SHELF_BOARD_ZS",
+    "BOX_HALF_Z",
     "TABLE",
+    "TABLE_SIDE_X",
 ]

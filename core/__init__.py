@@ -15,6 +15,7 @@ from core.constants import (
     SEQUENCE,
     SPEED,
     TASK_TIMEOUT,
+    USE_AGENT,
 )
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "SEQUENCE",
     "SPEED",
     "TASK_TIMEOUT",
+    "USE_AGENT",
 ]

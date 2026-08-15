@@ -25,6 +25,7 @@ import numpy as np
 
 from policy.act.policy import (
     ACTRunner,
+    _fmt_ckpt,
     _resize_img,
     _resolve_ckpt,
 )
@@ -47,6 +48,7 @@ class FakeProc:
         self.started = False
         self.loaded = 0
         self.infer_calls = 0
+        self.poll_ret = None      # poll() 返回值 (None=存活, 非 None=死亡)
 
     def recv(self):
         if self._responses:
@@ -72,9 +74,12 @@ class FakeProc:
             self._responses.append({"status": "stopped"})
 
     def poll(self):
-        return None
+        return self.poll_ret
 
     def close(self):
+        self.closed = True
+
+    def kill(self):
         self.closed = True
 
 
@@ -333,6 +338,23 @@ class TestACTRunner(unittest.TestCase):
         # 同尺寸原样返回 (同一对象)
         self.assertIs(_resize_img(img, 240, 320), img)
 
+    # ── _fmt_ckpt: 日志短路径 ──────────────────────────────────────────
+
+    def test_fmt_ckpt_short(self):
+        """绝对路径 + pretrained_model 尾缀 → ckpt/.../last。"""
+        self.assertEqual(
+            _fmt_ckpt("/workspace/baseline/ckpt/smolvla_arm/"
+                      "checkpoints/last/pretrained_model"),
+            "ckpt/smolvla_arm/checkpoints/last")
+        self.assertEqual(
+            _fmt_ckpt("ckpt/act_pick/checkpoints/last/pretrained_model"),
+            "ckpt/act_pick/checkpoints/last")
+
+    def test_fmt_ckpt_no_prefix_unchanged(self):
+        """不含 ckpt/ 的路径原样返回。"""
+        self.assertEqual(_fmt_ckpt("/data/weights/other"),
+                         "/data/weights/other")
+
     # ── done: 收敛 / 时长 ───────────────────────────────────────────────
 
     def test_done_convergence(self):
@@ -390,6 +412,159 @@ class TestACTRunner(unittest.TestCase):
         runner = ACTRunner(self.robot, proc=FakeProc())
         runner._state = "idle"
         self.assertFalse(runner.done())
+
+
+class TestActPreload(unittest.TestCase):
+    """ACTRunner.preload: 异步双缓冲预加载 (不 spawn 真进程)。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.robot = FakeRobot()
+        self.cfg = _write_cfg(Path(self.tmp.name))
+        fake_mods = _fake_sensor_msgs()
+        self.mod_patch = patch.dict(sys.modules, fake_mods)
+        self.mod_patch.start()
+        self.addCleanup(self.mod_patch.stop)
+
+    def _spawn_counter(self, fail_first=False):
+        """patch ACTProc: 每次 spawn 记录新 FakeProc 实例。
+
+        fail_first=True: 第一次 spawn 握手失败 (模拟加载出错)。
+        """
+        factory = {"procs": []}
+
+        def make_proc(*a, **kw):
+            p = FakeProc()
+            if fail_first and not factory["procs"]:
+                p._responses.append({"error": "load boom"})
+            factory["procs"].append(p)
+            return p
+
+        patcher = patch("policy.act.policy.ACTProc", side_effect=make_proc)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return factory
+
+    def _wait_preloaded(self, runner, ckpt, timeout=5.0):
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            if runner._preloaded_ckpt == ckpt:
+                return True
+            time.sleep(0.02)
+        return False
+
+    def test_preload_returns_immediately(self):
+        """preload 异步: 调用立即返回 (不阻塞主循环/状态机)。"""
+        factory = self._spawn_counter()
+        runner = ACTRunner(self.robot, proc=FakeProc())
+        self.addCleanup(runner.close)
+        t0 = time.monotonic()
+        runner.preload("ckpt/act_pick/checkpoints/last", self.cfg)
+        self.assertLess(time.monotonic() - t0, 0.5)
+        self.assertEqual(len(factory["procs"]), 1)   # 已后台启动
+
+    def test_preload_background_loads_proc(self):
+        """后台加载: 独立子进程 + 握手完成 → 预加载就绪。"""
+        factory = self._spawn_counter()
+        runner = ACTRunner(self.robot, proc=FakeProc())
+        self.addCleanup(runner.close)
+        runner.preload("ckpt/act_pick/checkpoints/last", self.cfg)
+        ckpt = _resolve_ckpt(str(Path("ckpt/act_pick/checkpoints/last")))
+        self.assertTrue(self._wait_preloaded(runner, ckpt))
+        self.assertEqual(len(factory["procs"]), 1)
+        self.assertTrue(factory["procs"][0].started)
+        start_msg = [m for m, _ in factory["procs"][0].sent
+                     if m["cmd"] == "start"][0]
+        self.assertEqual(start_msg["ckpt"], ckpt)
+        self.assertEqual(start_msg["n_action_steps"], 40)
+
+    def test_preload_idempotent_same_target(self):
+        """同目标重复 preload → 只 spawn 一次 (幂等)。"""
+        factory = self._spawn_counter()
+        runner = ACTRunner(self.robot, proc=FakeProc())
+        self.addCleanup(runner.close)
+        runner.preload("ckpt/act_pick/checkpoints/last", self.cfg)
+        runner.preload("ckpt/act_pick/checkpoints/last", self.cfg)
+        ckpt = _resolve_ckpt(str(Path("ckpt/act_pick/checkpoints/last")))
+        self.assertTrue(self._wait_preloaded(runner, ckpt))
+        self.assertEqual(len(factory["procs"]), 1)
+
+    def test_start_uses_preloaded_proc(self):
+        """预加载就绪后 start → 无缝切换 (不 spawn 新进程)。"""
+        factory = self._spawn_counter()
+        runner = ACTRunner(self.robot, proc=FakeProc())
+        runner.preload("ckpt/act_pick/checkpoints/last", self.cfg)
+        ckpt = _resolve_ckpt(str(Path("ckpt/act_pick/checkpoints/last")))
+        self.assertTrue(self._wait_preloaded(runner, ckpt))
+        self.robot.tc[2:5] = [0.12, 0.0, -0.4]
+        runner.start("ckpt/act_pick/checkpoints/last", self.cfg)
+        self.assertEqual(len(factory["procs"]), 1)   # 未新增 spawn
+        self.assertIs(runner._proc, factory["procs"][0])
+        self.assertEqual(runner._state, "running")
+        # start 消息发到预加载进程 (reuse 秒回 loaded)
+        start_msgs = [m for m, _ in factory["procs"][0].sent
+                      if m["cmd"] == "start"]
+        self.assertEqual(len(start_msgs), 2)   # preload + start 各一次
+        runner.close()
+
+    def test_preload_failure_falls_back_to_sync_start(self):
+        """预加载失败 → start 回退同步加载 (行为与现状一致)。"""
+        factory = self._spawn_counter(fail_first=True)
+        runner = ACTRunner(self.robot)         # 无注入 proc → start 走 spawn
+        runner.preload("ckpt/act_pick/checkpoints/last", self.cfg)
+        time.sleep(0.3)                        # 等 worker 失败清理
+        self.assertIsNone(runner._preloaded_ckpt)
+        self.assertIsNone(runner._preload_target)
+        self.assertEqual(len(factory["procs"]), 1)   # 失败 1 次
+        self.robot.tc[2:5] = [0.12, 0.0, -0.4]
+        runner.start("ckpt/act_pick/checkpoints/last", self.cfg)
+        self.assertEqual(runner._state, "running")
+        self.assertEqual(len(factory["procs"]), 2)   # 同步 start 新 spawn
+        runner.close()
+
+    def test_close_kills_preloaded_proc(self):
+        """close() 释放已就绪预加载进程。"""
+        factory = self._spawn_counter()
+        runner = ACTRunner(self.robot, proc=FakeProc())
+        runner.preload("ckpt/act_pick/checkpoints/last", self.cfg)
+        ckpt = _resolve_ckpt(str(Path("ckpt/act_pick/checkpoints/last")))
+        self.assertTrue(self._wait_preloaded(runner, ckpt))
+        preloaded = runner._preloaded_proc
+        runner.close()
+        self.assertTrue(preloaded.closed)
+        self.assertIsNone(runner._preloaded_proc)
+        self.assertIsNone(runner._preloaded_ckpt)
+
+    def test_start_discards_dead_preloaded_proc(self):
+        """预加载进程等待期间死亡 (OOM/崩溃) → start 丢弃并回退同步加载。"""
+        factory = self._spawn_counter()
+        runner = ACTRunner(self.robot)
+        runner.preload("ckpt/act_pick/checkpoints/last", self.cfg)
+        ckpt = _resolve_ckpt(str(Path("ckpt/act_pick/checkpoints/last")))
+        self.assertTrue(self._wait_preloaded(runner, ckpt))
+        preloaded = runner._preloaded_proc
+        preloaded.poll_ret = 1                 # 模拟等待期间进程死亡
+        self.robot.tc[2:5] = [0.12, 0.0, -0.4]
+        runner.start("ckpt/act_pick/checkpoints/last", self.cfg)
+        self.assertEqual(runner._state, "running")
+        self.assertEqual(len(factory["procs"]), 2)   # 回退同步 spawn
+        self.assertIsNot(runner._proc, preloaded)
+        self.assertIsNone(runner._preloaded_proc)
+        runner.close()
+
+    def test_proc_poll_forwards_to_popen(self):
+        """ACTProc.poll() 转发内部 Popen (预加载存活检查; 真机回归)。"""
+        from policy.act.policy import ACTProc
+
+        inner = types.SimpleNamespace(
+            poll=lambda: 7,
+            kill=lambda: None,
+            stdin=None, stdout=None)
+        with patch("subprocess.Popen", return_value=inner):
+            proc = ACTProc(python_exe="python")
+        self.assertEqual(proc.poll(), 7)
+        proc.poll()                              # 存活/退出码不抛异常
 
 
 if __name__ == "__main__":

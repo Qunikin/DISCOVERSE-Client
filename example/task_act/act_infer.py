@@ -129,11 +129,11 @@ class SimNode(MMK2TaskBase):
         wb_hx, wb_hy, wb_hz = 0.092, 0.1205, 0.085
         bx_hx, bx_hy, bx_hz = 0.12, 0.08, 0.095
         table_z = 0.834
-        # 左右两侧各 8cm 间隙, 50% 概率
+        # 左右两侧各 8cm 间隙, 50% 概率 (与采集脚本一致)
         left_x_min, left_x_max = -1.20, wb_x - wb_hx - bx_hx - 0.08
-        right_x_min, right_x_max = wb_x + wb_hx + bx_hx + 0.08, -0.08
+        right_x_min, right_x_max = wb_x + wb_hx + bx_hx + 0.08, -0.10
         pos_x = rng.uniform(left_x_min, left_x_max) if rng.random() < 0.5 else rng.uniform(right_x_min, right_x_max)
-        pos_y = rng.uniform(2.00, 2.20)
+        pos_y = rng.uniform(2.10, 2.20)
         return pos_x, pos_y, table_z, [0.0, 0.0, 0.0], "TABLESIDE"
 
     def _init_tabletop_box(self, rng):
@@ -150,7 +150,7 @@ class SimNode(MMK2TaskBase):
         bx_hx, bx_hy, bx_hz = 0.12, 0.08, 0.095
         board_thk = 0.01
         shelf_board_z = rng.choice([0.732, 1.061])
-        pos_x = shelf_x + rng.uniform(-0.12, 0.12)
+        pos_x = shelf_x + rng.uniform(-0.02, 0.12)   # 与采集脚本一致
         pos_y_local = rng.uniform(-0.13, 0.13)
         pos_y = shelf_y + pos_y_local
         return pos_x, pos_y, shelf_board_z + board_thk + bx_hz, [0.0, 0.0, np.pi / 2], "SHELF"
@@ -191,8 +191,8 @@ class SimNode(MMK2TaskBase):
         bz = self.mj_data.qpos[base_idx + 2]
 
         if target_role == "SHELF":
-            # 货架柜体中心 x=-2.67, 机器人 x 相对柜体固定 0.8m, y 跟随盒子
-            rx = -2.67 + 0.8
+            # 货架柜体中心 x=-2.67, 机器人 x 相对柜体固定 0.9m, y 跟随盒子
+            rx = -2.67 + 0.9
             ry = by
             yaw = np.pi
         elif target_role == "TABLESIDE":
@@ -200,8 +200,8 @@ class SimNode(MMK2TaskBase):
             ry = 1.915 - 0.5
             yaw = np.pi / 2
         else:  # TABLETOP
-            rx = max(bx, -0.50)
-            ry = by - 0.685
+            rx = bx              # 与采集脚本一致: 完全跟随盒子 x, 不 clamp
+            ry = by - 0.785      # 与采集脚本一致: typical_dy=0.785
             yaw = np.pi / 2
 
         self.mj_data.qpos[0] = rx
@@ -219,7 +219,7 @@ class SimNode(MMK2TaskBase):
         self.mj_data.qpos[10] = 0.0
         mujoco.mj_forward(self.mj_model, self.mj_data)
 
-        target_arm_z = bz - 0.12   # 夹爪目标高度比盒子低 0.12 (与数据采集对齐)
+        target_arm_z = bz + 0.06   # 机械臂末端目标 z = box_z + 0.06 (与数据采集对齐)
         cur_arm_z = float(self.sensor_lftarm_ep[2])
         cur_slide = 0.12
         delta_z = target_arm_z - cur_arm_z
@@ -227,9 +227,7 @@ class SimNode(MMK2TaskBase):
         slide_range = self.mj_model.joint("slide_joint").range
         slide_qpos = float(np.clip(target_slide, slide_range[0], slide_range[1]))
 
-        delta_height = cur_slide - target_slide
-        head_pitch = -0.4 + 0.15 * float(np.clip(delta_height / 0.5, -1.0, 1.0))
-        head_pitch = float(np.clip(head_pitch, -1.18, 0.16))
+        head_pitch = -0.3   # 与数据采集一致: 固定 -0.3
 
         self.mj_data.qpos[9] = slide_qpos
         self.mj_data.qpos[11] = head_pitch

@@ -23,6 +23,17 @@ def _load_policy(ckpt_dir: str, device: str):
     return policy
 
 
+def _fmt_ckpt(path: str) -> str:
+    """日志用短路径: 截取 ckpt/ 起, 去掉 pretrained_model 尾缀。"""
+    s = str(path)
+    idx = s.rfind("ckpt/")
+    if idx >= 0:
+        s = s[idx:]
+    if s.endswith("/pretrained_model"):
+        s = s[:-len("/pretrained_model")]
+    return s
+
+
 def _log(msg: str) -> None:
     print(f"[act-proc] {msg}", file=sys.stderr, flush=True)
 
@@ -70,7 +81,7 @@ class ACTProc:
         ckpt = str(msg["ckpt"])
         t0 = time.perf_counter()
         if self._policy is None or self._ckpt != ckpt:
-            _log(f"loading ckpt={ckpt} device={self._device}")
+            _log(f"loading ckpt={_fmt_ckpt(ckpt)} device={self._device}")
             # 加载期 lerobot/torch 打印 stdout → 重定向保护协议
             real_stdout = sys.stdout
             sys.stdout = sys.stderr
@@ -81,7 +92,7 @@ class ACTProc:
             self._ckpt = ckpt
             _log(f"loaded in {time.perf_counter() - t0:.1f}s")
         else:
-            _log(f"reuse ckpt={ckpt} (已加载)")
+            _log(f"reuse ckpt={_fmt_ckpt(ckpt)} (已加载)")
         # 推理时覆盖训练 config 的 n_action_steps (对齐动作队列长度)
         self._policy.config.n_action_steps = self._n_action_steps
         self._policy.reset()

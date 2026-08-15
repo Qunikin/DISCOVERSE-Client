@@ -14,9 +14,9 @@ image_h: 480               # 图像不裁剪 (训练输入 480×640)
 image_w: 640
 # 完成判定 (对齐 act_infer early-stop):
 # mean(|chunk[0][arm] - tc[arm]|) < tol 连续 converge_min 次
-converge_tol: 0.12
-converge_min: 5
-min_exec_time: 3.6         # 前 N 秒不检查收敛 (防初始帧误判)
+converge_tol: 0.2
+converge_min: 3
+min_exec_time: 1.0         # 前 N 秒不检查收敛 (防初始帧误判)
 max_exec_time_pick: 10.0   # pick 最长执行时长 (兜底推进)
-max_exec_time_put: 20.0    # put 最长执行时长
+max_exec_time_put: 10.0    # put 最长执行时长
 img_wait_timeout: 2.0
