@@ -1,0 +1,106 @@
+# Dockerfile.all — material_sorting:client-final (四段合一直构建版)
+#
+# (ROS2 Humble + py3.10 + torch 2.8.0+cu128); pip 源 ENV 重复声明仅保留一份。
+#
+# 环境分工: 主进程 client.py 用系统 python (状态机/YOLO/ROS/agent/WebUI);
+#
+# 构建 (上下文 = client/baseline, 需 ckpt/ 已放回目录下):
+#   cd client/baseline && docker build -f docker/Dockerfile.all \
+#       -t material_sorting:client-final .
+# 运行: docker_client_final.sh (仅挂载 logs 可写, 其余全部内置)
+
+FROM material_sorting:offline-client
+
+# ══ 段 1/4 — Dockerfile.lerobot: 系统库 + 独立 /opt/lerobot-venv (SmolVLA 推理) ══
+
+# sources.list.d 含 CUDA/PPA/ROS2 国外源会拖慢 update → 只更新主源 (清华, 包齐全)
+RUN apt-get -o Dir::Etc::sourceparts=- update && \
+    apt-get -o Dir::Etc::sourceparts=- install -y --no-install-recommends \
+        ffmpeg libavcodec-dev build-essential cmake git \
+    && rm -rf /var/lib/apt/lists/*
+
+# pip 镜像源 + 大 timeout (国内网络)
+ENV PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+    PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn \
+    PIP_TIMEOUT=120 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_NO_CACHE_DIR=1
+
+RUN python3 -m venv /opt/lerobot-venv
+
+# numpy/scipy 钉参照版本防 resolver 冲突; torch 与系统 cu128 同版
+RUN /opt/lerobot-venv/bin/pip install --upgrade pip && \
+    /opt/lerobot-venv/bin/pip install \
+        torch==2.8.0 torchvision==0.23.0 \
+        numpy==2.2.6 scipy==1.15.3 pyyaml
+
+RUN /opt/lerobot-venv/bin/pip install "lerobot[smolvla]==0.3.2"
+
+# 验证 (smolvla 无包导出, 须完整路径导入)
+RUN /opt/lerobot-venv/bin/python -c "import torch, torchvision; \
+    print('torch', torch.__version__, torch.version.cuda); \
+    print('torchvision', torchvision.__version__)" && \
+    /opt/lerobot-venv/bin/python -c "from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy; print('lerobot ok')" && \
+    /opt/lerobot-venv/bin/python -c "import numpy, scipy, yaml; print('base ok')"
+
+# ══ 段 2/4 — Dockerfile.agent: agent 语言指令控制模块依赖 (langchain 全家 + pynput) ══
+# 装系统环境, 与 pyproject [optional-dependencies] agent/lidar 对齐;
+# 本地 conda 实测与 torch/lerobot 无版本冲突, 若冲突参照 lerobot 建 /opt/agent-venv。
+RUN python3 -m pip install --upgrade pip && \
+    python3 -m pip install \
+        "langchain>=1.0.0" \
+        "langchain-core>=1.0.0" \
+        "langchain-openai>=1.0.0" \
+        "langgraph>=1.0.0" \
+        "pynput>=1.7.0"
+
+# pynput import 即连 X, 无 DISPLAY 直接 ImportError → 构建期只验元数据,
+# 运行期由 agent/controller.py 延迟导入, 无 X 自动 fallback stdin
+RUN python3 -c "import langchain, langchain_openai, langgraph; \
+    import importlib.metadata as md; md.version('pynput'); \
+    from langchain.chat_models import init_chat_model; \
+    m = init_chat_model('qwen3-vl-8b-instruct', \
+        model_provider='openai', api_key='sk-build-check', \
+        base_url='https://dashscope.aliyuncs.com/compatible-mode/v1', \
+        temperature=0); \
+    print('agent deps ok:', type(m).__name__, '| pynput', md.version('pynput'))" && \
+    python3 -c "import torch, torchvision, numpy, yaml; \
+    print('base ok', torch.__version__)"
+
+# ══ 段 3/4 — Dockerfile.webui: WebUI 控制台依赖 (fastapi + uvicorn) ══
+# WebUI 内嵌 client.py 进程 (uvicorn daemon 线程), 图像复用 robot 节点 →
+# 只需系统 python 装依赖, 无需新 venv。
+RUN python3 -m pip install --upgrade pip && \
+    python3 -m pip install \
+        "fastapi>=0.115" \
+        "uvicorn[standard]>=0.30"
+
+# 不 import pynput (import 即连 X); uvicorn standard extra 的 uvloop/httptools 一并验证
+RUN python3 -c "import fastapi, uvicorn, starlette, cv2, numpy, yaml; \
+    import importlib.metadata as md; \
+    print('webui deps ok: fastapi', md.version('fastapi'), \
+          '| uvicorn', md.version('uvicorn'), \
+          '| starlette', md.version('starlette'), \
+          '| cv2', cv2.__version__)" && \
+    python3 -c "import langchain, langchain_openai, torch; \
+    print('base ok: langchain | torch', torch.__version__)"
+
+# ══ 段 4/4 — Dockerfile.final: 全量内置, 运行零挂载 ══
+# 代码含 ckpt 权重/models 资产/配置 yaml 全部 COPY, 不再挂载宿主机 client/;
+# agent.yaml 含 LLM API Key, 随镜像分发, 注意保密。
+# 排除项见 .dockerignore (submodules/tests/example/recording 等非运行依赖)
+WORKDIR /workspace/baseline
+COPY . /workspace/baseline/
+
+# 原 docker_client.sh 的固定运行参数全部固化; 运行时可用 docker run -e 覆盖
+ENV PYTHONPATH=/workspace/baseline:/workspace/baseline/yolo:/workspace/baseline/discoverse \
+    DISCOVERSE_ASSETS_DIR=/workspace/baseline/models \
+    PYTHONDONTWRITEBYTECODE=1 \
+    ROS_DOMAIN_ID=99 \
+    RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
+    TZ=Asia/Shanghai \
+    DISC_DEBUG=1 \
+    MANIP_LOG_ROOT=/workspace/logs \
+    TORCH_HOME=/workspace/baseline/ckpt/torch_home
+
+CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && cd /workspace/baseline && python3 client.py"]
