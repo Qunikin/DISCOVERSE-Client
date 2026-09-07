@@ -97,9 +97,23 @@ task2:
   8:  {manip: hoist, target: 'place_world(2)', offset_z: 0.13, head_pitch: -0.3}
   9:  {manip: move_forward, target: 'place_world(2)', offset: [0.84, 0.02]}
     # put
-  10: {manip: act, ckpt: ckpt/act_push/checkpoints/last, timeout: 90}
-  11: {manip: reverse, dist: 0.8}
-  12: {manip: arm_reset}
+  10: {manip: move_arm, target: 'place_world(2)',
+      raw_off: [0.19, 0.095, 0.03], raw_grip: 1.0,
+      raw_rot: [pi/2.2, 0, pi/2+pi/2.0], side: both}
+  11: {manip: move_arm, target: 'place_world(2)',
+      raw_off: [0.19, 0.125, 0.03], raw_grip: 1.0,
+      raw_rot: [pi/2.2, 0, pi/2+pi/2.0], side: both}
+  12: {manip: move_arm, target: 'place_world(2)',
+      raw_off: [0.27, 0.120, 0.03], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0],  side: both}
+  13: {manip: move_arm, target: 'place_world(2)',
+      raw_off: [0.27, 0.04, 0.03], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: r}
+  14: {manip: move_arm, target: 'place_world(2)',
+      raw_off: [0.18, 0.04, 0.03], raw_grip: 1.0,
+      raw_rot: [pi/2.0, 0, pi/2+pi/2.0], side: r}
+  15: {manip: reverse, dist: 0.8}
+  16: {manip: arm_reset}
 # # ── task3: 返回结束区 ───────────────────────────────
 task3:
   0: {manip: rotate, target: endzone(), offset: [0.0, 0.0]}

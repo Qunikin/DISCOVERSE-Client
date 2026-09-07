@@ -1,0 +1,109 @@
+# Dockerfile.cu118 — material_sorting_client:cu118_sm86 (cu118 版四段合一)
+#
+# 基座 material_detection:cu118_sm86 (torch 2.1.2+cu118); 推理 venv 钉
+# cu118 通道 torch 2.6.0+cu118 / torchvision 0.21.0+cu118 (py3.10 最高版)。
+#
+# 构建 (上下文 = client):
+#   cd Program/client && docker build -f baseline/docker/Dockerfile.cu118 \
+#       -t material_sorting_client:cu118_sm86 .
+
+FROM material_detection:cu118_sm86
+
+# ══ 段 1/4 — 系统库 + 推理 venv (SmolVLA/ACT 子进程) ══
+# 只更新主源 (CUDA/PPA/ROS2 源拖慢 update); 基座缺 ensurepip, 补装 venv
+RUN apt-get -o Dir::Etc::sourceparts=- update && \
+    apt-get -o Dir::Etc::sourceparts=- install -y --no-install-recommends \
+        ffmpeg libavcodec-dev build-essential cmake git python3.10-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+# pip 清华源 (大文件稳定; aliyun 大文件越 CDN 缓存即掉速, 勿用)
+ENV PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+    PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn \
+    PIP_TIMEOUT=1800 \
+    PIP_DEFAULT_TIMEOUT=800 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_RETRIES=10
+
+RUN python3 -m venv /opt/lerobot-venv
+
+# torch 走 pytorch.org cu118 精确直链 (+cu118 仅存该通道, PyPI 默认 cu13x);
+# numpy/scipy 钉版本防 resolver 冲突
+RUN /opt/lerobot-venv/bin/pip install --upgrade pip && \
+    /opt/lerobot-venv/bin/pip install \
+        --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
+        https://download.pytorch.org/whl/cu118/torch-2.6.0%2Bcu118-cp310-cp310-linux_x86_64.whl \
+        https://download.pytorch.org/whl/cu118/torchvision-0.21.0%2Bcu118-cp310-cp310-linux_x86_64.whl \
+        numpy==2.2.6 scipy==1.15.3 pyyaml
+
+RUN /opt/lerobot-venv/bin/pip install "lerobot[smolvla]==0.3.2"
+
+# 基座 apt scipy 1.8.0 要求 numpy<1.25, 与 pip numpy 1.26.4 错配 →
+# 升级系统 scipy (主进程 control/ros/discoverse 均依赖, 避免启动警告)
+RUN python3 -m pip install "scipy==1.11.4" && \
+    python3 -W error::UserWarning -c "import scipy; print('sys scipy', scipy.__version__)"
+
+# 验证 (断言 cu118 防换包; smolvla 无导出, 须完整路径导入)
+RUN /opt/lerobot-venv/bin/python -c "import torch, torchvision; \
+    assert torch.version.cuda == '11.8', torch.version.cuda; \
+    assert torch.__version__.endswith('+cu118'), torch.__version__; \
+    print('torch', torch.__version__, torch.version.cuda); \
+    print('torchvision', torchvision.__version__)" && \
+    /opt/lerobot-venv/bin/python -c "from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy; print('lerobot ok')" && \
+    /opt/lerobot-venv/bin/python -c "import numpy, scipy, yaml; print('base ok')"
+
+# ══ 段 2/4 — agent 语言指令依赖 (langchain 全家, 系统环境) ══
+RUN python3 -m pip install --upgrade pip && \
+    python3 -m pip install \
+        "langchain>=1.0.0" \
+        "langchain-core>=1.0.0" \
+        "langchain-openai>=1.0.0" \
+        "langgraph>=1.0.0" \
+        "pynput>=1.7.0"
+
+# pynput import 即连 X → 仅验元数据 (运行期延迟导入, 无 X fallback stdin)
+RUN python3 -c "import langchain, langchain_openai, langgraph; \
+    import importlib.metadata as md; md.version('pynput'); \
+    from langchain.chat_models import init_chat_model; \
+    m = init_chat_model('qwen3-vl-8b-instruct', \
+        model_provider='openai', api_key='sk-build-check', \
+        base_url='https://dashscope.aliyuncs.com/compatible-mode/v1', \
+        temperature=0); \
+    print('agent deps ok:', type(m).__name__, '| pynput', md.version('pynput'))" && \
+    python3 -c "import torch, torchvision, numpy, yaml; \
+    print('base ok', torch.__version__)"
+
+# ══ 段 3/4 — WebUI 依赖 (fastapi + uvicorn, 系统环境) ══
+RUN python3 -m pip install --upgrade pip && \
+    python3 -m pip install \
+        "fastapi>=0.115" \
+        "uvicorn[standard]>=0.30"
+
+RUN python3 -c "import fastapi, uvicorn, starlette, cv2, numpy, yaml; \
+    import importlib.metadata as md; \
+    print('webui deps ok: fastapi', md.version('fastapi'), \
+          '| uvicorn', md.version('uvicorn'), \
+          '| starlette', md.version('starlette'), \
+          '| cv2', cv2.__version__)" && \
+    python3 -c "import langchain, langchain_openai, torch; \
+    print('base ok: langchain | torch', torch.__version__)"
+
+# ══ 段 4/4 — client 全量内置 (/workspace ≡ client/) ══
+# 清基座 server 残留再 COPY; agent.yaml 含 LLM API Key, 注意保密
+WORKDIR /workspace
+RUN rm -rf /workspace/*
+COPY . /workspace/
+
+ENV PYTHONPATH=/workspace/baseline:/workspace/baseline/yolo:/workspace/baseline/discoverse \
+    DISCOVERSE_ASSETS_DIR=/workspace/baseline/models \
+    PYTHONDONTWRITEBYTECODE=1 \
+    ROS_DOMAIN_ID=99 \
+    RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
+    TZ=Asia/Shanghai \
+    DISC_DEBUG=1 \
+    MANIP_LOG_ROOT=/workspace/logs \
+    TORCH_HOME=/workspace/baseline/ckpt/torch_home
+
+# 基座 ENTRYPOINT 指向已被 rm 的 server 路径 → 清空, 用下面 CMD 启动
+ENTRYPOINT []
+
+CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && cd /workspace/baseline && python3 client.py"]

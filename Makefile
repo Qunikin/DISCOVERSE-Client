@@ -17,8 +17,8 @@
 
 # 本地 conda discoverse 环境: make PYTHON=/home/qunikin/miniconda3/envs/discoverse/bin/python test
 PYTHON ?= python3
-# docker 测试镜像 (client-final = v4 + 启动命令 CMD/ENV 固化)
-IMAGE ?= material_sorting:client-final
+# docker 测试镜像 
+IMAGE ?= material_sorting_client:cu128_sm120
 
 .PHONY: check lint type test compile format agent-deps webui-deps test-docker
 
@@ -71,14 +71,15 @@ webui-deps:
 	@echo "✔ webui 依赖安装完成"
 
 # ── docker 容器内测试 (挂载 :ro, 与部署一致) ─────────────────────────
-# 默认镜像 material_sorting:client-final;
-# 可用 make test-docker IMAGE=material_sorting:offline-client_v4 指定旧镜像。
+# 默认镜像 material_sorting_clinet:
+# 可用 make test-docker IMAGE=material_sorting:client-final 指定其他镜像。
 test-docker:
 	@docker image inspect $(IMAGE) >/dev/null 2>&1 || \
 		(echo "⚠ 镜像 $(IMAGE) 不存在, 跳过" && exit 0)
 	docker run --rm --network host --name material_sorting_test \
 		-v $(CURDIR):/workspace/baseline:ro \
 		-e PYTHONDONTWRITEBYTECODE=1 \
+		-e DISC_DEBUG=0 \
 		$(IMAGE) \
 		bash -c 'cd /workspace/baseline && \
 			python3 -m unittest discover -s tests -t . && \
